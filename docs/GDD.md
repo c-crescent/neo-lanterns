@@ -12,6 +12,7 @@
 - [x] Seeded RNG, world generation, basic tick (income, AI expansion, ownership, diplomatic drift)
 - [x] Action log, replayable versioned saves, push-influence action
 - [x] Voronoi district map; neighbours = cells sharing a border (rules v2)
+- [x] 20 districts with a circular city centre; more district traits (plaza, highrise, industrial) (rules v4)
 - [ ] More player actions: raid, defend, negotiate
 - [ ] Merc contracts, missions and combat resolution
 - [ ] Event deck (seeded), district traits with real effects

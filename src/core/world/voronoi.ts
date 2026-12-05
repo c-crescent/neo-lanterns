@@ -103,3 +103,135 @@ export function selectLinks(n: number, adj: readonly CellAdjacency[], minLen: nu
     }
   return kept;
 }
+
+/**
+ * Unit circle as a 32-gon, counter-clockwise. A literal table because Math.sin/cos are
+ * not guaranteed identical across engines (see the determinism rules).
+ */
+const UNIT_CIRCLE: readonly Pt[] = [
+  [1, 0],
+  [0.9807852804032304, 0.1950903220161282],
+  [0.9238795325112867, 0.3826834323650898],
+  [0.8314696123025452, 0.5555702330196022],
+  [0.7071067811865476, 0.7071067811865475],
+  [0.5555702330196023, 0.8314696123025452],
+  [0.3826834323650898, 0.9238795325112867],
+  [0.1950903220161283, 0.9807852804032304],
+  [1e-16, 1],
+  [-0.1950903220161282, 0.9807852804032304],
+  [-0.3826834323650897, 0.9238795325112867],
+  [-0.555570233019602, 0.8314696123025453],
+  [-0.7071067811865475, 0.7071067811865476],
+  [-0.8314696123025453, 0.5555702330196022],
+  [-0.9238795325112867, 0.3826834323650899],
+  [-0.9807852804032304, 0.1950903220161286],
+  [-1, 1e-16],
+  [-0.9807852804032304, -0.1950903220161284],
+  [-0.9238795325112868, -0.3826834323650897],
+  [-0.8314696123025455, -0.555570233019602],
+  [-0.7071067811865477, -0.7071067811865475],
+  [-0.5555702330196022, -0.8314696123025452],
+  [-0.3826834323650903, -0.9238795325112865],
+  [-0.1950903220161287, -0.9807852804032303],
+  [-2e-16, -1],
+  [0.1950903220161283, -0.9807852804032304],
+  [0.38268343236509, -0.9238795325112866],
+  [0.5555702330196018, -0.8314696123025455],
+  [0.7071067811865474, -0.7071067811865477],
+  [0.8314696123025452, -0.5555702330196022],
+  [0.9238795325112865, -0.3826834323650904],
+  [0.9807852804032303, -0.1950903220161287],
+];
+
+export const CIRCLE_SIDES = UNIT_CIRCLE.length;
+
+export function circlePolygon(cx: number, cy: number, r: number): Pt[] {
+  return UNIT_CIRCLE.map(([ux, uy]) => [cx + ux * r, cy + uy * r]);
+}
+
+export interface CarveResult {
+  poly: Pt[];
+  /** Where the subject's boundary enters and leaves the hole; null if it never does. */
+  chord: [Pt, Pt] | null;
+  /** How many separate times the subject's boundary crossed into the hole. 1 is the expected case. */
+  crossings: number;
+}
+
+/**
+ * Subject minus hole, for a convex subject and a convex counter-clockwise hole, as one polygon
+ * whose boundary follows the hole clockwise between the two crossing points. Only + - * / and
+ * comparisons, so it is deterministic. Worldgen guarantees a single crossing per cell (tested);
+ * `crossings` lets callers and tests verify that instead of trusting it.
+ */
+export function carveHole(subject: readonly Pt[], hole: readonly Pt[]): CarveResult {
+  const m = hole.length;
+  const cross = (i: number, p: Pt) => {
+    const a = hole[i]!;
+    const b = hole[(i + 1) % m]!;
+    return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  };
+  const inside = (p: Pt) => {
+    for (let i = 0; i < m; i++) if (cross(i, p) <= 0) return false;
+    return true;
+  };
+  const start = subject.findIndex((p) => !inside(p));
+  if (start < 0) return { poly: [], chord: null, crossings: 0 }; // subject entirely inside the hole
+  const s = [...subject.slice(start), ...subject.slice(0, start)];
+  const out: Pt[] = [];
+  let enterEdge = -1;
+  let first: Pt | null = null;
+  let last: Pt | null = null;
+  let crossings = 0;
+  for (let k = 0; k < s.length; k++) {
+    const p = s[k]!;
+    const q = s[(k + 1) % s.length]!;
+    if (!inside(p)) out.push(p);
+    // Cyrus-Beck: the part of segment p->q inside the hole is t in (t0, t1).
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    let t0 = 0;
+    let t1 = 1;
+    let eIn = -1;
+    let eOut = -1;
+    let empty = false;
+    for (let i = 0; i < m; i++) {
+      const a = cross(i, p);
+      const e0 = hole[i]!;
+      const e1 = hole[(i + 1) % m]!;
+      const b = (e1[0] - e0[0]) * dy - (e1[1] - e0[1]) * dx;
+      if (b === 0) {
+        if (a <= 0) {
+          empty = true;
+          break;
+        }
+        continue;
+      }
+      const t = -a / b;
+      if (b > 0) {
+        if (t > t0) {
+          t0 = t;
+          eIn = i;
+        }
+      } else if (t < t1) {
+        t1 = t;
+        eOut = i;
+      }
+    }
+    if (empty || t0 >= t1) continue;
+    if (eIn >= 0) {
+      const e: Pt = [p[0] + t0 * dx, p[1] + t0 * dy];
+      out.push(e);
+      enterEdge = eIn;
+      first = first ?? e;
+      crossings++;
+    }
+    if (eOut >= 0) {
+      if (enterEdge >= 0) for (let i = enterEdge; i !== eOut; i = (i - 1 + m) % m) out.push(hole[i]!);
+      const x: Pt = [p[0] + t1 * dx, p[1] + t1 * dy];
+      out.push(x);
+      last = x;
+      enterEdge = -1;
+    }
+  }
+  return { poly: out, chord: first && last ? [first, last] : null, crossings };
+}

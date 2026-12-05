@@ -1,0 +1,265 @@
+/* Neo Lanterns theme: black / gold / red. Every colour in the UI and on the map comes from these tokens,
+   so a new theme is a handful of variable edits (set them on :root or on any ancestor of .city-map). */
+:root {
+  --nl-bg: #030204;
+  --nl-ink: #07060a; /* district surface at its edge, panels */
+  --nl-lift: #150a0e; /* district surface at its centre */
+  --nl-line: #d9a441; /* gold: borders, traces, secondary text */
+  --nl-hi: #f3d27a; /* bright gold: labels, highlights */
+  --nl-accent: #c8102e; /* red: seals, buttons, hover */
+  --nl-accent-hi: #ff3b30;
+  --nl-rust: #7a1d1d;
+  --nl-dim: #b8985a;
+  --nl-edge: #3a2a12;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--nl-bg);
+  color: var(--nl-line);
+  font:
+    15px/1.5 "Noto Serif CJK SC",
+    "Songti SC",
+    ui-serif,
+    Georgia,
+    serif;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  --header-h: 60px;
+  --col-min: 200px;
+  --gap: 16px;
+}
+
+/* ---- header: game name, menu, status */
+.header {
+  flex: 0 0 var(--header-h);
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 0 20px;
+  background: var(--nl-ink);
+  border-bottom: 1px solid var(--nl-line);
+  box-shadow: 0 1px 14px color-mix(in srgb, var(--nl-accent) 35%, transparent);
+  position: relative;
+  z-index: 2;
+}
+.title {
+  font-weight: 400;
+  letter-spacing: 0.25em;
+  font-size: 20px;
+  margin: 0;
+  color: var(--nl-hi);
+  white-space: nowrap;
+}
+.menu {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.menu-item {
+  position: relative;
+}
+.dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 240px;
+  padding: 14px;
+  background: var(--nl-ink);
+  border: 1px solid var(--nl-line);
+  box-shadow: 0 8px 24px #000a;
+}
+.dropdown input {
+  width: 100%;
+}
+.status {
+  margin-left: auto;
+  display: flex;
+  gap: 20px;
+  white-space: nowrap;
+}
+.status span + span::before {
+  content: "·";
+  margin-right: 20px;
+  color: var(--nl-edge);
+}
+.dim {
+  color: var(--nl-dim);
+}
+
+/* ---- stage: left column | map | right column. The map is square and as large as fits; columns share the rest. */
+.stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(var(--col-min), 1fr) var(--map-size) minmax(var(--col-min), 1fr);
+  gap: var(--gap);
+  padding: var(--gap);
+  justify-content: center;
+  --map-size: min(
+    1000px,
+    calc(100vh - var(--header-h) - 2 * var(--gap)),
+    calc(100vw - 2 * var(--col-min) - 4 * var(--gap))
+  );
+}
+.map-wrap {
+  width: var(--map-size);
+}
+.column {
+  min-width: 0;
+  background: var(--nl-ink);
+  border: 1px solid var(--nl-edge);
+}
+
+@media (max-width: 1100px) {
+  .status span:nth-child(2) {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .shell {
+    height: auto;
+    min-height: 100vh;
+  }
+  .header {
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    gap: 12px;
+  }
+  .status {
+    margin-left: 0;
+    width: 100%;
+  }
+  .stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    --map-size: min(1000px, calc(100vw - 2 * var(--gap)));
+  }
+  .column {
+    width: 100%;
+    min-height: 120px;
+  }
+  .map-wrap {
+    order: 1;
+  }
+  .column:first-child {
+    order: 2;
+  }
+  .column:last-child {
+    order: 3;
+  }
+}
+
+button,
+input {
+  background: var(--nl-ink);
+  color: var(--nl-line);
+  border: 1px solid #5a4118;
+  padding: 8px 14px;
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button.primary {
+  border-color: var(--nl-accent-hi);
+  color: var(--nl-hi);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--nl-accent) 40%, transparent);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* ---- city map. Short class names are the colour hooks used by the SVG artwork in map/art.ts. */
+.city-map {
+  width: 100%;
+  display: block;
+  background: var(--nl-ink);
+  border: 1px solid var(--nl-edge);
+  user-select: none;
+}
+.city-map .sl {
+  stroke: var(--nl-line);
+}
+.city-map .fl {
+  fill: var(--nl-line);
+}
+.city-map .sh {
+  stroke: var(--nl-hi);
+}
+.city-map .fh {
+  fill: var(--nl-hi);
+}
+.city-map .sa {
+  stroke: var(--nl-accent);
+}
+.city-map .fa {
+  fill: var(--nl-accent);
+}
+.city-map .sA {
+  stroke: var(--nl-accent-hi);
+}
+.city-map .fA {
+  fill: var(--nl-accent-hi);
+}
+.city-map .sr {
+  stroke: var(--nl-rust);
+}
+.city-map .fi {
+  fill: var(--nl-ink);
+}
+.city-map .zi {
+  stop-color: var(--nl-ink);
+}
+.city-map .zl {
+  stop-color: var(--nl-lift);
+}
+
+.city-map .hit {
+  fill: var(--nl-accent);
+  fill-opacity: 0;
+  stroke: var(--nl-accent-hi);
+  stroke-opacity: 0;
+  stroke-width: 3;
+  cursor: pointer;
+  transition:
+    fill-opacity 0.15s,
+    stroke-opacity 0.15s;
+}
+.city-map .cell:hover .hit,
+.city-map .cell.sel .hit {
+  fill-opacity: 0.14;
+  stroke-opacity: 0.95;
+}
+.city-map .seal text {
+  fill: var(--nl-ink);
+}
+.city-map .lbl {
+  pointer-events: none;
+  font-size: 15px;
+  fill: var(--nl-hi);
+  paint-order: stroke;
+  stroke: var(--nl-ink);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  text-anchor: middle;
+}
+.city-map .lbl.sub {
+  font-size: 14px;
+  fill: var(--nl-line);
+  stroke-width: 3px;
+}

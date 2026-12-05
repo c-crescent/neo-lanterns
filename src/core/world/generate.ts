@@ -1,143 +1,125 @@
 import { Rng } from "../rng/rng";
-import type { District, DistrictTrait, Faction, GameState, Merc } from "../types";
-import { relKey } from "../sim/relations";
-import { cellAdjacency, selectLinks, voronoiCells, type Pt } from "./voronoi";
-import { DISTRICT_PREFIX, DISTRICT_SUFFIX, FACTION_TEMPLATES, MERC_HANDLES, MERC_TRAITS } from "./names";
+import type { District, DistrictTrait, World } from "../types";
+import {
+  carveHole,
+  cellAdjacency,
+  circlePolygon,
+  selectLinks,
+  voronoiCells,
+  type CellAdjacency,
+  type Pt,
+} from "./voronoi";
+import { DISTRICT_PREFIX, DISTRICT_SUFFIX } from "./names";
 
 /** Shortest border (as a fraction of one grid cell) that counts as a connection. */
 const MIN_BORDER = 0.15;
 
 export interface WorldOptions {
+  /** Total districts, including the circular city centre. */
   districtCount?: number;
-  factionCount?: number;
-  mercCount?: number;
 }
 
 /** Same seed + options => identical world. Each subsystem uses its own forked stream. */
-export function generateWorld(seed: string, opts: WorldOptions = {}): GameState {
-  const { districtCount = 16, factionCount = 4, mercCount = 8 } = opts;
+export function generateWorld(seed: string, opts: WorldOptions = {}): World {
+  const { districtCount = 20 } = opts;
   const root = Rng.fromSeed(seed);
-
-  const factions = genFactions(root.fork("factions"), factionCount);
   const districts = genDistricts(root.fork("districts"), districtCount);
-  assignStartingTurf(root.fork("turf"), districts, factions);
-  const relations = genRelations(root.fork("relations"), factions);
-  const mercs = genMercs(root.fork("mercs"), mercCount);
-
-  return {
-    seed,
-    turn: 0,
-    rng: root.fork("sim").state(),
-    districts: Object.fromEntries(districts.map((d) => [d.id, d])),
-    factions: Object.fromEntries(factions.map((f) => [f.id, f])),
-    relations,
-    mercs: Object.fromEntries(mercs.map((m) => [m.id, m])),
-    log: [{ turn: 0, text: `The city wakes. Seed "${seed}".` }],
-  };
+  return { seed, districts: Object.fromEntries(districts.map((d) => [d.id, d])) };
 }
 
-function genFactions(rng: Rng, count: number): Faction[] {
-  return rng
-    .shuffle(FACTION_TEMPLATES)
-    .slice(0, count)
-    .map((t, i) => ({
-      id: `f${i}`,
-      name: t.name,
-      color: t.color,
-      ethos: t.ethos,
-      aggression: Math.round(rng.next() * 100) / 100,
-      credits: rng.int(200, 500),
-      isPlayer: i === 0,
-    }));
+const TRAITS: { item: DistrictTrait; weight: number }[] = [
+  { item: "none", weight: 6 },
+  { item: "black-market", weight: 1 },
+  { item: "data-hub", weight: 1 },
+  { item: "clinic", weight: 1 },
+  { item: "arms-depot", weight: 1 },
+  { item: "slums", weight: 2 },
+  { item: "plaza", weight: 1 },
+  { item: "highrise", weight: 1 },
+  { item: "industrial", weight: 2 },
+];
+
+/** Fewest districts a map can have: the centre plus the 8 slots around it. */
+const MIN_DISTRICTS = 9;
+export const CENTER_NAME = "The Core";
+/**
+ * Trait table for the city centre. Only `none` for now; edit the weights here to give the centre
+ * its own traits. It draws from its own forked stream, so changing this never shifts other districts.
+ */
+const CENTER_TRAITS: { item: DistrictTrait; weight: number }[] = [{ item: "none", weight: 1 }];
+
+interface Slot {
+  col: number;
+  row: number;
 }
 
 function genDistricts(rng: Rng, count: number): District[] {
-  // Jittered grid placement, then connect each district to its nearest neighbours.
-  const cols = Math.ceil(Math.sqrt(count));
-  const usedNames = new Set<string>();
-  const traits: { item: DistrictTrait; weight: number }[] = [
-    { item: "none", weight: 6 },
-    { item: "black-market", weight: 1 },
-    { item: "data-hub", weight: 1 },
-    { item: "clinic", weight: 1 },
-    { item: "arms-depot", weight: 1 },
-    { item: "slums", weight: 2 },
-  ];
+  // `count` includes the circular city centre. The others sit on an odd g x g grid whose middle slot is
+  // the centre; its 8 neighbours are always used (and jitter less), so the circle always has room.
+  const total = Math.max(MIN_DISTRICTS, count);
+  let g = 3;
+  while (g * g < total) g += 2;
+  const mid = (g - 1) / 2;
+  const all: Slot[] = [];
+  for (let row = 0; row < g; row++)
+    for (let col = 0; col < g; col++) if (col !== mid || row !== mid) all.push({ col, row });
+  const isRing = (t: Slot) => Math.abs(t.col - mid) <= 1 && Math.abs(t.row - mid) <= 1;
+  const ring = all.filter(isRing);
+  const outer = rng.fork("layout").shuffle(all.filter((t) => !isRing(t)));
+  const slots = [...ring, ...outer.slice(0, total - 1 - ring.length)].sort((p, q) => p.row - q.row || p.col - q.col);
 
-  const ds: District[] = [];
-  for (let i = 0; i < count; i++) {
+  const usedNames = new Set<string>([CENTER_NAME]);
+  const others: District[] = slots.map((slot, i) => {
     let name: string;
     do name = `${rng.pick(DISTRICT_PREFIX)} ${rng.pick(DISTRICT_SUFFIX)}`;
     while (usedNames.has(name));
     usedNames.add(name);
-    const cx = (i % cols) + 0.5,
-      cy = Math.floor(i / cols) + 0.5;
-    ds.push({
-      id: `d${i}`,
+    const jitter = isRing(slot) ? 0.3 : 0.6;
+    return {
+      id: `d${i + 1}`,
       name,
-      x: (cx + (rng.next() - 0.5) * 0.6) / cols,
-      y: (cy + (rng.next() - 0.5) * 0.6) / cols,
+      x: (slot.col + 0.5 + (rng.next() - 0.5) * jitter) / g,
+      y: (slot.row + 0.5 + (rng.next() - 0.5) * jitter) / g,
       neighbors: [],
       cell: [],
-      owner: null,
-      influence: {},
-      income: rng.int(5, 20),
-      trait: rng.weighted(traits),
-    });
-  }
+      trait: rng.weighted(TRAITS),
+    };
+  });
 
-  // Districts are the Voronoi cells of their centres; neighbours are cells sharing a real border.
-  const sites: Pt[] = ds.map((d) => [d.x, d.y]);
-  const cells = voronoiCells(sites);
-  ds.forEach((d, i) => (d.cell = cells[i]!));
-  for (const { a, b } of selectLinks(ds.length, cellAdjacency(sites, cells), MIN_BORDER / cols)) {
+  const centerRng = rng.fork("center");
+  const radius = 0.4 / g; // < half the distance to the nearest ring site, even at maximum jitter
+  const center: District = {
+    id: "d0",
+    name: CENTER_NAME,
+    x: 0.5,
+    y: 0.5,
+    neighbors: [],
+    cell: circlePolygon(0.5, 0.5, radius),
+    trait: centerRng.weighted(CENTER_TRAITS),
+    circle: radius,
+  };
+
+  // The other districts are the Voronoi cells of their centres with the circle cut out of them.
+  // Neighbours are cells sharing a real border; the circle borders every cell it was cut from.
+  const sites: Pt[] = others.map((d) => [d.x, d.y]);
+  const carved = voronoiCells(sites).map((c) => carveHole(c, center.cell as Pt[]));
+  others.forEach((d, i) => (d.cell = carved[i]!.poly));
+  const adj: CellAdjacency[] = cellAdjacency(
+    sites,
+    carved.map((c) => c.poly),
+  ).map((e) => ({ a: e.a + 1, b: e.b + 1, len2: e.len2 }));
+  carved.forEach((c, i) => {
+    if (!c.chord) return;
+    const dx = c.chord[0][0] - c.chord[1][0];
+    const dy = c.chord[0][1] - c.chord[1][1];
+    adj.push({ a: 0, b: i + 1, len2: dx * dx + dy * dy });
+  });
+
+  const ds = [center, ...others];
+  for (const { a, b } of selectLinks(ds.length, adj, MIN_BORDER / g)) {
     ds[a]!.neighbors.push(ds[b]!.id);
     ds[b]!.neighbors.push(ds[a]!.id);
   }
   for (const d of ds) d.neighbors.sort();
   return ds;
-}
-
-function assignStartingTurf(rng: Rng, ds: District[], fs: Faction[]) {
-  const homes = rng.shuffle(ds).slice(0, fs.length);
-  homes.forEach((d, i) => {
-    const f = fs[i]!;
-    d.owner = f.id;
-    d.influence[f.id] = 80;
-  });
-}
-
-function genRelations(rng: Rng, fs: Faction[]): Record<string, number> {
-  const rel: Record<string, number> = {};
-  for (let i = 0; i < fs.length; i++)
-    for (let j = i + 1; j < fs.length; j++) {
-      const a = fs[i]!,
-        b = fs[j]!;
-      const base = a.ethos === b.ethos ? 20 : 0;
-      rel[relKey(a.id, b.id)] = base + rng.int(-40, 40);
-    }
-  return rel;
-}
-
-function genMercs(rng: Rng, count: number): Merc[] {
-  const handles = rng.shuffle(MERC_HANDLES);
-  return Array.from({ length: count }, (_, i) => {
-    const rarity = rng.weighted([
-      { item: "common" as const, weight: 7 },
-      { item: "rare" as const, weight: 2.5 },
-      { item: "legendary" as const, weight: 0.5 },
-    ]);
-    const bonus = { common: 0, rare: 2, legendary: 4 }[rarity];
-    return {
-      id: `m${i}`,
-      handle: handles[i % handles.length]!,
-      rarity,
-      stats: { combat: rng.int(1, 6) + bonus, tech: rng.int(1, 6) + bonus, cunning: rng.int(1, 6) + bonus },
-      traits: rng.shuffle(MERC_TRAITS).slice(0, rarity === "legendary" ? 3 : rarity === "rare" ? 2 : 1),
-      employer: null,
-      loyalty: 50,
-      fee: 20 + bonus * 15 + rng.int(0, 10),
-      location: null,
-    };
-  });
 }

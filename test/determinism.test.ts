@@ -1,28 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  InvalidActionError,
-  Rng,
-  SaveError,
-  createSave,
-  generateWorld,
-  migrateSave,
-  playerFactionId,
-  replay,
-  step,
-  tick,
-  type Action,
-  type GameState,
-} from "../src/core";
+import { Rng, generateWorld, type World } from "../src/core";
 
-const run = (seed: string, turns: number) => {
-  let s = generateWorld(seed);
-  for (let i = 0; i < turns; i++) s = tick(s);
-  return s;
-};
-
-/** Stable FNV-1a hash of a state, for golden snapshots. */
-const fingerprint = (s: GameState) => {
-  const str = JSON.stringify(s);
+/** Stable FNV-1a hash of a world, for golden snapshots. */
+const fingerprint = (w: World) => {
+  const str = JSON.stringify(w);
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0;
   return h.toString(16);
@@ -36,9 +17,9 @@ describe("rng", () => {
   });
 
   it("forks are independent of later parent usage", () => {
-    const a = Rng.fromSeed("x").fork("mercs").next();
+    const a = Rng.fromSeed("x").fork("districts").next();
     const p = Rng.fromSeed("x");
-    const b = p.fork("mercs").next();
+    const b = p.fork("districts").next();
     p.next();
     expect(a).toBe(b);
   });
@@ -52,62 +33,24 @@ describe("rng", () => {
   });
 });
 
-describe("simulation", () => {
-  it("same seed produces identical worlds and histories", () => {
-    expect(run("night-city-42", 50)).toEqual(run("night-city-42", 50));
+describe("world generation", () => {
+  it("same seed produces identical worlds", () => {
+    expect(generateWorld("night-city-42")).toEqual(generateWorld("night-city-42"));
   });
 
   it("different seeds diverge", () => {
     expect(generateWorld("a")).not.toEqual(generateWorld("b"));
   });
 
-  it("tick does not mutate its input", () => {
-    const s = generateWorld("pure");
-    const snapshot = structuredClone(s);
-    tick(s);
-    expect(s).toEqual(snapshot);
+  it("a world is plain JSON", () => {
+    const w = generateWorld("json");
+    expect(JSON.parse(JSON.stringify(w))).toEqual(w);
   });
 
-  // Golden snapshot: fails if worldgen or rules change output for a known seed.
-  // That is expected when rules change on purpose: update the snapshot and bump RULES_VERSION.
+  // Golden snapshot: fails if worldgen changes output for a known seed.
+  // That is expected when generation changes on purpose: update the snapshot.
   it("matches golden fingerprint", () => {
-    expect(fingerprint(run("golden", 30))).toMatchInlineSnapshot(`"bdf96f68"`);
-  });
-});
-
-describe("actions and saves", () => {
-  const seed = "action-test";
-  const homeOf = (s: GameState) => Object.values(s.districts).find((d) => d.owner === playerFactionId(s))!;
-
-  it("replaying the action log reproduces the game", () => {
-    const s0 = generateWorld(seed);
-    const actions: Action[] = [
-      { type: "push-influence", district: homeOf(s0).neighbors[0]! },
-      { type: "end-turn" },
-      { type: "end-turn" },
-    ];
-    const live = actions.reduce(step, s0);
-    expect(replay(seed, actions)).toEqual(live);
-  });
-
-  it("rejects illegal actions", () => {
-    const s0 = generateWorld(seed);
-    const far = Object.values(s0.districts).find(
-      (d) =>
-        d.owner !== playerFactionId(s0) && !d.neighbors.some((n) => s0.districts[n]!.owner === playerFactionId(s0)),
-    )!;
-    expect(() => step(s0, { type: "push-influence", district: far.id })).toThrow(InvalidActionError);
-  });
-
-  it("save round-trips through JSON and migration", () => {
-    const actions: Action[] = [{ type: "end-turn" }, { type: "end-turn" }];
-    const loaded = migrateSave(JSON.parse(JSON.stringify(createSave(seed, {}, actions))));
-    expect(replay(loaded.seed, loaded.actions, loaded.options)).toEqual(replay(seed, actions));
-  });
-
-  it("rejects unknown save versions", () => {
-    expect(() => migrateSave({ version: 99 })).toThrow(SaveError);
-    expect(() => migrateSave("junk")).toThrow(SaveError);
+    expect(fingerprint(generateWorld("golden"))).toMatchInlineSnapshot(`"5071de51"`);
   });
 });
 
@@ -142,5 +85,63 @@ describe("map geometry", () => {
         expect(shared.length, `${d.id}-${n}`).toBeGreaterThanOrEqual(2);
       }
     }
+  });
+});
+
+describe("city centre", () => {
+  const area = (poly: [number, number][]) =>
+    Math.abs(
+      poly.reduce((a, p, i) => a + p[0] * poly[(i + 1) % poly.length]![1] - poly[(i + 1) % poly.length]![0] * p[1], 0),
+    ) / 2;
+  const seeds = ["night-city-42", "golden", "a", "b", "geo-1", "geo-2", "geo-3"];
+
+  it("has 20 districts by default, the first being a circle in the middle", () => {
+    const s = generateWorld("x");
+    expect(Object.keys(s.districts)).toHaveLength(20);
+    const c = s.districts["d0"]!;
+    expect(c.circle).toBeGreaterThan(0.05);
+    expect([c.x, c.y]).toEqual([0.5, 0.5]);
+    expect(Object.values(s.districts).filter((d) => d.circle !== undefined)).toHaveLength(1);
+  });
+
+  it.each(seeds)("districts tile the map exactly, with no gaps or overlaps (%s)", (seed) => {
+    const s = generateWorld(seed);
+    const total = Object.values(s.districts).reduce((a, d) => a + area(d.cell), 0);
+    expect(total).toBeCloseTo(1, 9);
+    const c = s.districts["d0"]!;
+    expect(area(c.cell)).toBeGreaterThan(Math.PI * c.circle! ** 2 * 0.97); // 32-gon is close to the true circle
+  });
+
+  it("the centre borders several districts", () => {
+    for (const seed of seeds) expect(generateWorld(seed).districts["d0"]!.neighbors.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("every cell is cut by the circle at most once, for many seeds", () => {
+    // carveHole assumes a single crossing per cell; this proves worldgen never breaks that.
+    for (let i = 0; i < 300; i++) {
+      const s = generateWorld(`carve-${i}`);
+      const c = s.districts["d0"]!;
+      for (const d of Object.values(s.districts)) {
+        if (d === c) continue;
+        const poly = d.cell;
+        // a cell that was cut has several vertices on the circle; they must be one contiguous run
+        const onCircle = poly.map((p) => {
+          const dx = p[0] - 0.5;
+          const dy = p[1] - 0.5;
+          return dx * dx + dy * dy < c.circle! ** 2 * 1.0001;
+        });
+        let runs = 0;
+        for (let k = 0; k < poly.length; k++) if (onCircle[k] && !onCircle[(k + poly.length - 1) % poly.length]) runs++;
+        expect(runs, `${s.seed} ${d.id}`).toBeLessThanOrEqual(1);
+        expect(area(d.cell), `${s.seed} ${d.id}`).toBeGreaterThan(0.001);
+      }
+    }
+  });
+
+  it.each([9, 12, 25, 30, 40])("works for other district counts (%i)", (n) => {
+    const s = generateWorld("count", { districtCount: n });
+    expect(Object.keys(s.districts)).toHaveLength(Math.max(9, n));
+    expect(Object.values(s.districts).reduce((a, d) => a + area(d.cell), 0)).toBeCloseTo(1, 9);
+    expect(s.districts["d0"]!.neighbors.length).toBeGreaterThanOrEqual(3);
   });
 });
