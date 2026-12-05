@@ -486,7 +486,7 @@ function AssetRow({
   );
 }
 
-/** Right column: the selected district's assets with the orders that apply to each, then the event log. */
+/** Right column: the selected district's assets with the orders that apply to each, filterable and sorted. */
 export function DistrictPanel({
   game,
   selected,
@@ -521,7 +521,7 @@ export function DistrictPanel({
 
   return (
     <>
-      <section>
+      <section className="district-section">
         <h2>{d ? d.name : "District"}</h2>
         {!d && <p className="hint">Select a district on the map.</p>}
         {d && (

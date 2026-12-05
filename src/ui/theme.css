@@ -160,6 +160,7 @@ body {
     width: 100%;
     min-height: 120px;
   }
+
   .map-wrap {
     order: 1;
   }
@@ -300,7 +301,6 @@ button:disabled {
 /* ---- columns: panels that scroll inside the map's height */
 .column {
   overflow-y: auto;
-  max-height: var(--map-size);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -578,8 +578,15 @@ select {
   flex: 1 1 0;
   min-width: 0;
 }
+.district-section {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .assets {
-  max-height: 55vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 6px;
 }
@@ -658,4 +665,13 @@ select {
 .num-steps button:not(:disabled):hover {
   background: color-mix(in srgb, var(--nl-line) 30%, transparent);
   color: var(--nl-hi);
+}
+.asset {
+  flex: none; /* rows scroll inside the list instead of shrinking */
+}
+@media (max-width: 900px) {
+  .assets {
+    flex: none;
+    max-height: 55vh;
+  }
 }
