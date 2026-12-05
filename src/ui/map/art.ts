@@ -26,6 +26,25 @@ export const TRAIT_LABEL: Record<DistrictTrait, { zh: string; en: string }> = {
   industrial: { zh: "工业", en: "Industrial" },
 };
 
+const GANG_GLYPHS: Record<string, string> = {
+  "Halcyon Dynamics": "晴",
+  "The Gutter Saints": "圣",
+  "Order of the Lattice": "格",
+  "Null Choir": "空",
+  "Tidewater Syndicate": "潮",
+  "Jade Ledger": "玉",
+};
+const GLYPH_POOL = "龙虎狼鹰蛇鬼影刃火雷霜铁";
+
+/** The Chinese character that stands for a gang, chosen from its name. */
+export function gangGlyph(name: string): string {
+  const known = GANG_GLYPHS[name];
+  if (known) return known;
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return [...GLYPH_POOL][h % [...GLYPH_POOL].length]!;
+}
+
 export const TRAITS = Object.keys(TRAIT_GLYPH) as DistrictTrait[];
 
 const f1 = (n: number) => Math.round(n * 10) / 10;

@@ -5,6 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.1-alpha] - 2026-12-05
+
+### Changed
+
+- The seal at the centre of a district on the map now shows the controlling gang's Chinese character (in its colour) instead of the trait glyph. Uncontrolled districts have no seal.
+
 ## [0.2.0-alpha] - 2026-12-05
 
 ### Added

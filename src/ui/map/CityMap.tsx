@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import type { District, World } from "../../core";
-import { TRAIT_GLYPH, TRAIT_LABEL, TRAITS, centroid, roomAt, tileMarkup } from "./art";
+import { TRAIT_LABEL, TRAITS, centroid, gangGlyph, roomAt, tileMarkup } from "./art";
 
 const SIZE = 1000; // the map is a unit square; keep it square so the city centre stays a circle
 const BAND = 44; // depth of the circuit band along each cell edge, px
@@ -203,16 +203,18 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, o
           d={`M${f1(qx * SIZE)} ${f1(qy * SIZE - 5)}l5 5l-5 5l-5 -5z`}
         />
       ))}
-      <g className="seal" pointerEvents="none">
-        <path
-          className="fa sh"
-          strokeWidth="1.5"
-          d={`M${f1(cx - h + c)} ${f1(cy - h)}H${f1(cx + h)}V${f1(cy + h - c)}L${f1(cx + h - c)} ${f1(cy + h)}H${f1(cx - h)}V${f1(cy - h + c)}Z`}
-        />
-        <text x={f1(cx)} y={f1(cy)} fontSize="20" textAnchor="middle" dominantBaseline="central">
-          {TRAIT_GLYPH[d.trait]}
-        </text>
-      </g>
+      {owner && (
+        <g className="seal" pointerEvents="none">
+          <path
+            className="fa sh"
+            strokeWidth="1.5"
+            d={`M${f1(cx - h + c)} ${f1(cy - h)}H${f1(cx + h)}V${f1(cy + h - c)}L${f1(cx + h - c)} ${f1(cy + h)}H${f1(cx - h)}V${f1(cy - h + c)}Z`}
+          />
+          <text x={f1(cx)} y={f1(cy)} fontSize="20" textAnchor="middle" dominantBaseline="central" fill={owner.color}>
+            {gangGlyph(owner.name)}
+          </text>
+        </g>
+      )}
       <text className="lbl" x={f1(cx)} y={f1(cy + 34)}>
         {d.name}
       </text>
