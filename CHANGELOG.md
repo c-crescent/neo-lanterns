@@ -5,6 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.3-alpha] - 2026-12-05
+
+### Changed
+
+- UI wording is in-world: "Hire" is now **Recruit** ("Recruit for 6,000", "Recruits join tomorrow."), orders are "moves", crew instead of members, "Pay off", "Lean on", "Win over", "Walk away", "Word on the street" and so on. Rules and core names are unchanged.
+
 ## [0.2.2-alpha] - 2026-12-05
 
 ### Changed

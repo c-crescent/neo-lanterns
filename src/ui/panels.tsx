@@ -32,30 +32,30 @@ export function Dot({ color }: { color: string }) {
 }
 
 function describe(s: GameState, q: QueuedAction): string {
-  if (q.kind === "hire") return `Hire ${q.members} members`;
+  if (q.kind === "hire") return `Recruit ${q.members} members`;
   const a = s.assets[q.asset]!;
   const where = `${a.name}, ${s.world.districts[a.district]!.name}`;
   switch (q.kind) {
     case "bribe":
-      return `Bribe ${where} (${n0(q.credits)} credits)`;
+      return `Pay off ${where} (${n0(q.credits)} credits)`;
     case "coup":
       return `Coup against ${where} (${q.members})`;
     case "threaten":
-      return `Threaten ${where} (${q.members})`;
+      return `Lean on ${where} (${q.members})`;
     case "community":
-      return `Build community at ${where} (${q.members})`;
+      return `Win over the locals at ${where} (${q.members})`;
     case "attack":
       return `Attack ${where} (${q.members})`;
     case "reduce":
-      return `Reduce garrison at ${where} (−${q.members})`;
+      return `Pull ${q.members} back from ${where}`;
     case "reinforce":
-      return `Reinforce ${where} (+${q.members})`;
+      return `Send ${q.members} to hold ${where}`;
     case "withdraw":
-      return `Pull out of ${where}`;
+      return `Walk away from ${where}`;
   }
 }
 
-/** Left column: your gang, how close you are to winning, hiring, and today's queue. */
+/** Left column: your gang, how close you are to winning, recruiting, and today's queue. */
 export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dispatch }) {
   const [hire, setHire] = useState(10);
   const me = game.gangs[game.player!]!;
@@ -85,13 +85,13 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
           </dd>
           <dt>Credits</dt>
           <dd>{n0(me.credits)}</dd>
-          <dt>Free members</dt>
+          <dt>Idle crew</dt>
           <dd>{n0(me.free)}</dd>
-          <dt>Total members</dt>
+          <dt>Whole crew</dt>
           <dd>{n0(members)}</dd>
-          <dt>Income / day</dt>
+          <dt>Take / day</dt>
           <dd>+{n1(income)}</dd>
-          <dt>Salaries / day</dt>
+          <dt>Crew pay / day</dt>
           <dd>−{n0(salary)}</dd>
           <dt>Net / day</dt>
           <dd className={net < 0 ? "neg" : ""}>
@@ -99,20 +99,20 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
             {n1(Math.abs(net))}
           </dd>
         </dl>
-        {me.credits + net < 0 && <p className="error">Credits will run out: members will desert.</p>}
+        {me.credits + net < 0 && <p className="error">The stash won't cover the crew's pay: they'll walk.</p>}
       </section>
 
       <section>
-        <h2>Victory</h2>
+        <h2>Hold on the city</h2>
         <small>
-          Core path: hold the core and {need.core} districts ({held.length}
+          Take the core and {need.core} districts ({held.length}
           {coreHeld ? "" : ", core not held"})
         </small>
         <div className={`bar${coreHeld && held.length >= need.core ? " done" : ""}`}>
           <i style={{ width: `${Math.min(100, (held.length / need.core) * 100)}%` }} />
         </div>
         <small>
-          Sweep path: {need.sweep} districts outside the core ({sweepHeld})
+          Or sweep {need.sweep} districts outside the core ({sweepHeld})
         </small>
         <div className={`bar${sweepHeld >= need.sweep ? " done" : ""}`}>
           <i style={{ width: `${Math.min(100, (sweepHeld / need.sweep) * 100)}%` }} />
@@ -120,26 +120,26 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
       </section>
 
       <section>
-        <h2>Hire</h2>
+        <h2>Recruit</h2>
         <div className="row">
           <input
             type="number"
             min={1}
             value={hire}
             onChange={(e) => setHire(Math.max(1, Math.floor(+e.target.value || 1)))}
-            aria-label="Members to hire"
+            aria-label="Members to recruit"
           />
           <button onClick={() => dispatch({ type: "queue", action: { kind: "hire", members: hire } })}>
-            Hire for {n0(hire * RULES.hireCost)}
+            Recruit for {n0(hire * RULES.hireCost)}
           </button>
         </div>
-        <small>Recruits start work tomorrow.</small>
+        <small>Recruits join tomorrow.</small>
       </section>
 
       <section>
-        <h2>Today&apos;s orders ({game.queue.length})</h2>
+        <h2>Today&apos;s moves ({game.queue.length})</h2>
         {game.queue.length === 0 ? (
-          <p className="hint">Nothing queued. Pick a district, queue orders, then End Day.</p>
+          <p className="hint">Nothing planned. Pick a district, line up your moves, then end the day.</p>
         ) : (
           <ul className="queue">
             {game.queue.map((q, i) => (
@@ -214,31 +214,31 @@ function AssetRow({
       </div>
       <div className="asset-meta">
         {asset.kind === "official" ? "Official" : "Building"}
-        {asset.recruiter && " · recruits"} ·{" "}
+        {asset.recruiter && " · recruiting ground"} ·{" "}
         {holder ? (
           <>
             <Dot color={holder.color} />
             {holder.name}
-            {" · garrison "}
+            {" · crew "}
             {asset.garrison}
-            {rival && ` · defence ${n1(defenceOf(asset))}`}
+            {rival && ` · guard ${n1(defenceOf(asset))}`}
           </>
         ) : (
-          "Street"
+          "Nobody's"
         )}
       </div>
       {!queued && (
         <div className="row">
           {street && !official && (
             <>
-              {membersInput("Members to commit")}
-              <button onClick={() => go("community")}>Build community</button>
-              <small>min {suggested}</small>
+              {membersInput("Crew to send")}
+              <button onClick={() => go("community")}>Win over</button>
+              <small>at least {suggested}</small>
             </>
           )}
           {rival && !official && (
             <>
-              {membersInput("Members to commit")}
+              {membersInput("Crew to send")}
               <button onClick={() => go("attack")}>Attack</button>
               <small>
                 strength {n1(value * spm)}
@@ -261,14 +261,14 @@ function AssetRow({
                   setOffer(null);
                 }}
               >
-                {street ? "Bribe" : "Outbid"}
+                {street ? "Pay off" : "Outbid"}
               </button>
-              <small>min {n0(minOffer)} credits</small>
+              <small>at least {n0(minOffer)} credits</small>
             </>
           )}
           {official && !mine && (
             <>
-              {membersInput("Members for the coup")}
+              {membersInput("Crew for the coup")}
               <button onClick={() => go("coup")}>Coup</button>
               <small>
                 strength {n1(value * spm)}
@@ -283,26 +283,26 @@ function AssetRow({
                   dispatch({ type: "queue", action: { kind: "threaten", asset: asset.id, members: cost } })
                 }
               >
-                Threaten ({cost})
+                Lean on ({cost})
               </button>
-              <small>{Math.round(chance * 100)}% · all lost if it fails</small>
+              <small>{Math.round(chance * 100)}% · whole crew lost if it fails</small>
             </>
           )}
           {mine && (
             <>
-              {membersInput("Members to add")}
+              {membersInput("Crew to send")}
               <button onClick={() => go("reinforce")}>Reinforce</button>
               <button disabled={asset.garrison <= 1} onClick={() => go("reduce")}>
-                Reduce
+                Pull back
               </button>
               <button onClick={() => dispatch({ type: "queue", action: { kind: "withdraw", asset: asset.id } })}>
-                Pull out
+                Walk away
               </button>
             </>
           )}
         </div>
       )}
-      {queued && <div className="asset-meta">Order queued</div>}
+      {queued && <div className="asset-meta">Move planned</div>}
     </li>
   );
 }
@@ -337,14 +337,14 @@ export function DistrictPanel({
         {d && (
           <>
             <p className="asset-meta">
-              {d.trait === "none" ? "No trait" : d.trait} ·{" "}
+              {d.trait === "none" ? "Ordinary turf" : d.trait} ·{" "}
               {ctrl ? (
                 <>
                   <Dot color={game.gangs[ctrl]!.color} />
-                  controlled by {game.gangs[ctrl]!.name}
+                  run by {game.gangs[ctrl]!.name}
                 </>
               ) : (
-                "uncontrolled"
+                "nobody's turf"
               )}
             </p>
             <p className="asset-meta">
@@ -362,7 +362,7 @@ export function DistrictPanel({
         )}
       </section>
       <section>
-        <h2>Events</h2>
+        <h2>Word on the street</h2>
         <ul className="log">
           {game.log
             .slice(-14)
@@ -385,8 +385,8 @@ export function GangPick({ game, onPick }: { game: GameState; onPick: (id: strin
       <section>
         <h2>CHOOSE YOUR GANG</h2>
         <p className="hint">
-          Rich gangs start with few members, poor gangs with many. Win by holding the core and{" "}
-          {winThresholds(Object.keys(game.world.districts).length).core} districts, or by sweeping the rest of the city.
+          Rich crews start with few hands, poor crews with many. Take the core and{" "}
+          {winThresholds(Object.keys(game.world.districts).length).core} districts, or sweep everything around it.
         </p>
         <div className="gangs">
           {Object.keys(game.gangs)
@@ -398,7 +398,7 @@ export function GangPick({ game, onPick }: { game: GameState; onPick: (id: strin
                   <strong style={{ color: g.color }}>{g.name}</strong>
                   <small>HQ: {game.world.districts[g.hq]!.name}</small>
                   <span>{n0(g.credits)} credits</span>
-                  <span>{n0(totalMembers(game.assets, g))} members</span>
+                  <span>{n0(totalMembers(game.assets, g))} in the crew</span>
                 </button>
               );
             })}
@@ -413,7 +413,7 @@ export function GameOver({ game, onNew }: { game: GameState; onNew: () => void }
   const { winner, path } = game.status;
   const title =
     path === "player-eliminated"
-      ? "You are finished"
+      ? "Your gang is finished"
       : winner === game.player
         ? "You rule the city"
         : `${game.gangs[winner!]!.name} rules the city`;
@@ -431,7 +431,7 @@ export function GameOver({ game, onNew }: { game: GameState; onNew: () => void }
         <p>{how[path]}</p>
         <p className="hint">Day {game.day}.</p>
         <button className="primary" onClick={onNew}>
-          New game
+          Start over
         </button>
       </section>
     </div>
