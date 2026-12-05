@@ -21,7 +21,7 @@ Items marked **(default)** are my assumptions, not yet confirmed. All numbers ar
 - Values are **uneven**: a few large landmarks hold most of the points, the rest are small. Traits bias which kinds of buildings appear (data centres in data hubs, factories in industrial districts, and so on).
 - Each asset has **one holder**: a gang, or the **street** (nobody). Assets are never split.
 - A gang's **influence** in a district is the sum of the points of the assets it holds. The street's influence is the rest.
-- **Held assets pay a little income:** each asset a gang holds pays **0.01 credits per point per day** **(default)**, even if the gang does not control the district.
+- **Held assets pay a little income:** each asset a gang holds pays **1 credit per point per day** **(default)**, even if the gang does not control the district.
 - **Officials give abilities:** each official a gang holds makes that gang's actions in the official's district cost **10% fewer members** **(default)**, stacking up to 50%. Specific official types and their own abilities (a police chief, a councillor, an inspector) are to be defined later.
 - **The HQ building is special** **(default)**: it is worth 200 points, it supplies **about 1 extra recruit a day**, and its garrison counts **double** when defending.
 
@@ -32,25 +32,27 @@ Items marked **(default)** are my assumptions, not yet confirmed. All numbers ar
 
 ### Members and credits
 
+All credit amounts are 100× the original numbers, to show inflation; the balance is unchanged.
+
 Gangs have two resources:
 
 - **Gang members** are what is _spent_ to take assets. Members are either **free** (available) or **stationed** on an asset as its **garrison**.
 - **Credits** pay **salaries** and, later, **upgrades** (to be built). Credits are never spent on actions.
 
-**Salaries:** every day each member costs **0.25 credits** **(default)**, free or stationed. Credits are whole numbers, so the daily bill is the members ÷ 4, rounded up.
+**Salaries:** every day each member costs **25 credits** **(default)**, free or stationed. Credits are whole numbers.
 
 **Unpaid salaries:** when credits run out, members **desert** in proportion to the shortfall. **Free members leave first.** If that is not enough, garrisons leave: smallest assets first (seeded tie-break), and an asset that loses any garrison member reverts to the street, with its remaining members returning to the free pool **(default)**.
 
 **Recruiting:**
 
-- **Hire with credits:** **6 credits per member** **(default, balance-tested)**, queued like an action; the recruits are free from the next day. At 10 credits, poor gangs (many members, little money) won far more often than rich ones; at 6 the two are about even.
+- **Hire with credits:** **600 credits per member** **(default, balance-tested)**, queued like an action; the recruits are free from the next day. At 1,000 credits, poor gangs (many members, little money) won far more often than rich ones; at 600 the two are about even.
 - **Controlled districts supply recruits:** each controlled district adds **members per day by trait** **(default)**, as a weight against a base of 0.3 members a day: slums 0.9, industrial 0.6, black market 0.6, arms depot 0.45, none 0.3, clinic 0.3, plaza 0.15, data hub 0.15, highrise 0.09. Fractions carry over to the next day. (All recruit rates were cut by 70% after balance testing: at the old rates members piled up faster than salaries could be paid.)
 - **Certain buildings supply recruits:** some building types (bars, gyms and the like **(default)**, to be defined) generate members each day while you hold them, about 0.15 a day each **(default)**.
 
 ### Gangs and the start
 
 - Each new game generates **4 to 6 gangs** (seeded). Each gets a **unique headquarters district, never the core** (no two start next to each other **(default)**).
-- **Money and manpower trade off.** Each gang has a seeded **wealth** from 0.5 to 1.5 **(default)**. It starts with `400 × wealth` credits and `60 ÷ wealth` members: from 600 credits and 40 members (rich, few) to 200 credits and 120 members (poor, many).
+- **Money and manpower trade off.** Each gang has a seeded **wealth** from 0.5 to 1.5 **(default)**. It starts with `40,000 × wealth` credits and `60 ÷ wealth` members: from 60,000 credits and 40 members (rich, few) to 20,000 credits and 120 members (poor, many).
 - **HQ district:** the **HQ building is worth exactly 200 points** and the gang holds it. The gang also holds **other buildings in the district that bring its total to about 70% (700 points)**, i.e. about 500 points of other buildings **(default: the 700 includes the HQ)**. Because assets are whole, the total is reached as closely as the asset values allow, and never below 600. The rest is street.
 - **Neutral districts:** the street holds **50% to 70%** (random per district). The remaining 30% to 50% is distributed across the gangs, **weighted by how close the district is to each gang's HQ** (closer means a bigger share), with some randomness. No gang starts above 50% in a neutral district.
 - **Starting garrisons:** every asset a gang starts with is garrisoned from its members, HQ first, with **0.03 members per point, rounded up** **(default)**. An asset the gang cannot garrison starts as street. **Every gang always starts controlling its HQ:** the HQ building is garrisoned first, then the other buildings in the HQ district, so the gang always starts with at least 600 points there **(default)**.
@@ -64,18 +66,30 @@ A gang commits **free members** to its actions and can queue as many as it has m
 
 | Action          | Target                                   | Effect                                                                         |
 | --------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| Bribe officials | A street-held **official** **(default)** | Commit at least the asset's price in members; the strongest gang takes it      |
+| Bribe           | Any **official** you do not hold         | Offer **credits**; the highest offer wins (see Officials)                      |
+| Threaten        | An official **a rival holds**            | Costs members; may turn it to the street (see Officials)                       |
+| Coup            | Any **official** you do not hold         | **You choose the strength**; like an attack (see Officials)                    |
 | Build community | A street-held **building** **(default)** | Commit at least the asset's price in members; the strongest gang takes it      |
-| Attack          | Any asset **held by a rival**            | **You choose the strength.** It wins only if it beats the garrison (see below) |
+| Attack          | Any **building** held by a rival         | **You choose the strength.** It wins only if it beats the garrison (see below) |
 | Reinforce       | An asset **you hold**                    | Add free members to its garrison, raising its defence                          |
 | Withdraw        | An asset **you hold** **(default)**      | It reverts to the street and its garrison returns to your free pool            |
 | Hire            | **Members** (not an asset) **(default)** | Spend credits to add free members, available the next day                      |
 
-- **Price (bribe and community):** the **minimum members** needed to take a street asset, proportional to its points with a different rate per action **(default)**: bribe 0.04 members per point, community 0.03, rounded up. A 150-point landmark costs 6 members to bribe and 5 to build into. Committing more than the price makes you stronger against rivals going for the same asset, and the extra members stay as the garrison.
+- **Price (bribe and community):** the **minimum members** needed to take a street asset, proportional to its points with a different rate per action **(default)**: bribe 0.04 members per point, community 0.03, rounded up. A 150-point landmark costs 6 members to bribe and 5 to build into. **Core officials cost 5× the bribe price** **(default)**: the 200-point Chairman takes 40 members. Committing more than the price makes you stronger against rivals going for the same asset, and the extra members stay as the garrison.
 - **Strength:** a gang's committed members, divided by the **distance multiplier** and by the **official discount** **(default)**.
   - **Distance:** graph hops from the gang's nearest controlled district: ×1 in a controlled district, ×1.33 at 1 hop, ×2 at 2, ×4 at 3 or more. A gang that controls nothing uses ×4 everywhere. Distance uses control as of the **start** of the day.
   - **Officials:** each official a gang holds in the target's district makes its strength 10% higher (before dividing), up to 50%.
 - **Defence:** a held asset's defence is its **base strength plus its garrison**, doubled for an HQ building. The **base strength is a defender's advantage that every held asset has: 0.04 × its points** **(default)** (a 150-point landmark has 6), whether or not anyone is stationed on it. Reinforcing raises the garrison with no cap, the limit being your free members and your salary bill **(default)**.
+
+### Officials
+
+Every official has a random name at game start ("Mayor Kessa Vance"; no two share a name) and answers to three orders instead of the building orders:
+
+- **Bribe (credits):** the price is **24 credits per point** **(default)**, **5× in the core**. On a street official the highest offer wins; on a rival-held one you must offer more than its **loyalty** (what the holder paid, which starts at the price for the officials a gang begins with). The winner pays its offer and that becomes the new loyalty; losing offers are refunded; equal top offers cancel out. Distance and official boosts do not apply. The old holder's garrison goes home.
+- **Threaten (members):** only on a rival-held official. It costs a fixed **0.02 members per point** **(default)**, less than a coup. The chance is **your share of the district's points** (held ÷ 1,000, at most 90%). On success the official goes to the street and you lose nothing; on failure **every member committed is lost**.
+- **Coup (members):** works like an attack (your strength against its garrison plus base defence; same casualties), on rival-held or street officials. On success a **new official with the same title and a different name** is installed, friendly to you, with your survivors as its garrison. If several gangs coup together and win, the seat falls to the street and the old official stays.
+
+Buildings keep community (street) and attack (rival-held).
 
 ### Combat
 
@@ -99,7 +113,7 @@ A **street asset** that several gangs go for is a strength contest between the g
 4. **Street takeovers** (bribe and build community): each asset goes to the strongest committed gang.
 5. **Attacks** are resolved asset by asset, as above. An attack on an asset that is no longer held by the rival it was aimed at (it was withdrawn, for example) fails and refunds.
 6. **Control** is recalculated.
-7. **Income:** each controlled district pays its controller **20 credits** a day **(default)**, times a trait multiplier (placeholder, tuned later), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
+7. **Income:** each controlled district pays its controller **2,000 credits** a day **(default)**, times a trait multiplier (placeholder, tuned later), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
 8. **Salaries** are paid; any shortfall causes **desertion**.
 9. Win and loss are checked, then the day advances.
 
@@ -120,7 +134,7 @@ Thresholds are computed from the district count. Rivals can win too, which is a 
 
 ### The core
 
-The core uses the normal rules for now. Its asset count, values and income are hooks, so special core rules can be added later.
+The core has **no buildings**. Its assets are **10 officials** worth 1,000 points: the **Chairman of the City** (200), the **Mayor** (130), the **Police Commissioner** (110) and **7 corporate CEOs** (80 each; corporations are seeded). At the start each gang is **friendly with one random CEO** (seeded, never shared) and holds that seat with a normal garrison; the other officials start on the street, so no gang is near controlling the core and, for now, only take **bribes**, at the normal price and strength rules, so no community action or HQ ever applies there. Control still needs 600 points. Further core rules (abilities, income) are to be added later.
 
 ## Roadmap
 

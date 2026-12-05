@@ -2,7 +2,7 @@ import { clone } from "../clone";
 import type { GameState, GangId, QueuedAction } from "../types";
 import { RULES } from "./constants";
 import { endDay } from "./resolve";
-import { makeContext, minCommit, reservation } from "./rules";
+import { makeContext, minBribe, minCommit, reservation, threatenCost } from "./rules";
 
 /** What the player can do. Everything else (AI gangs, resolution) happens inside `end-turn`. */
 export type Action =
@@ -36,6 +36,15 @@ export function validate(s: GameState, act: Action): string | null {
   if (!asset) return "No such asset";
   if (s.queue.some((x) => x.kind === q.kind && "asset" in x && x.asset === q.asset)) return "Already queued";
   if (q.kind === "withdraw") return asset.holder === me.id ? null : "You do not hold that";
+  if (q.kind === "bribe") {
+    if (asset.kind !== "official") return "Bribe works on officials";
+    if (asset.holder === me.id) return "You already hold that";
+    if (asset.holder !== null && !s.gangs[asset.holder]!.alive) return "That gang is gone";
+    if (!Number.isInteger(q.credits) || q.credits < 1) return "Offer at least 1 credit";
+    if (q.credits > me.credits) return "Not enough credits";
+    const need = minBribe(makeContext(s), asset);
+    return q.credits >= need ? null : `Needs an offer of at least ${need} credits`;
+  }
   if (!Number.isInteger(q.members) || q.members < 1) return "Commit at least 1 member";
   if (q.kind === "reduce") {
     if (asset.holder !== me.id) return "You do not hold that";
@@ -43,17 +52,27 @@ export function validate(s: GameState, act: Action): string | null {
   }
   if (q.members > me.free) return "Not enough free members";
   switch (q.kind) {
-    case "bribe":
     case "community": {
+      if (asset.kind !== "building") return "Community works on buildings";
       if (asset.holder !== null) return "Only street assets can be taken this way";
-      if ((q.kind === "bribe") !== (asset.kind === "official"))
-        return q.kind === "bribe" ? "Bribe works on officials" : "Community works on buildings";
-      const need = minCommit(makeContext(s), me.id, q.kind, asset);
+      const need = minCommit(makeContext(s), me.id, asset);
       return q.members >= need ? null : `Needs at least ${need} members here`;
     }
     case "attack":
+      if (asset.kind !== "building") return "Use a coup on officials";
       if (asset.holder === null || asset.holder === me.id) return "Attack a rival's asset";
       return s.gangs[asset.holder]!.alive ? null : "That gang is gone";
+    case "coup":
+      if (asset.kind !== "official") return "A coup targets officials";
+      if (asset.holder === me.id) return "You already hold that";
+      return asset.holder === null || s.gangs[asset.holder]!.alive ? null : "That gang is gone";
+    case "threaten": {
+      if (asset.kind !== "official") return "Threats target officials";
+      if (asset.holder === null || asset.holder === me.id) return "Threaten an official a rival holds";
+      if (!s.gangs[asset.holder]!.alive) return "That gang is gone";
+      const cost = threatenCost(asset);
+      return q.members === cost ? null : `A threat takes exactly ${cost} members`;
+    }
     case "reinforce":
       return asset.holder === me.id ? null : "You do not hold that";
   }

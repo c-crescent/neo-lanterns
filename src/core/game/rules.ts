@@ -79,7 +79,7 @@ export function totalMembers(assets: Record<string, Asset>, gang: Gang): number 
   return n;
 }
 
-/** Whole credits: members / 4, rounded up. */
+/** Whole credits: members x salary per member, rounded up. */
 export const salaryFor = (members: number) => ceilSafe(members * RULES.salaryPerMember);
 
 export function incomeFor(state: Pick<GameState, "assets" | "control" | "world">, gang: GangId): number {
@@ -120,6 +120,8 @@ export interface DayContext {
   hops: Record<GangId, Record<DistrictId, number> | null>;
   /** Officials each gang holds in each district. */
   officials: Record<GangId, Record<DistrictId, number>>;
+  /** The city centre, whose officials cost more to bribe. */
+  core: DistrictId;
 }
 
 export function makeContext(state: Pick<GameState, "assets" | "control" | "world" | "gangs">): DayContext {
@@ -135,7 +137,7 @@ export function makeContext(state: Pick<GameState, "assets" | "control" | "world
     if (a.kind === "official" && a.holder)
       officials[a.holder]![a.district] = (officials[a.holder]![a.district] ?? 0) + 1;
   }
-  return { hops, officials };
+  return { hops, officials, core: coreDistrictId(state.world) };
 }
 
 /** Each committed member counts for this much strength in a district: official boost over distance multiplier. */
@@ -147,14 +149,33 @@ export function strengthPerMember(ctx: DayContext, gang: GangId, district: Distr
   return boost / mult;
 }
 
-/** Strength needed to take a street asset: proportional to its points. */
-export function streetPrice(kind: "bribe" | "community", asset: Asset): number {
-  return ceilSafe((kind === "bribe" ? RULES.bribeRate : RULES.communityRate) * asset.points);
+/** Strength needed to build community in a street building: proportional to its points. */
+export const communityPrice = (asset: Asset): number => ceilSafe(RULES.communityRate * asset.points);
+
+/** Fewest members that take a street building from where this gang stands. */
+export function minCommit(ctx: DayContext, gang: GangId, asset: Asset): number {
+  return ceilSafe(communityPrice(asset) / strengthPerMember(ctx, gang, asset.district));
 }
 
-/** Fewest members that take a street asset from where this gang stands. */
-export function minCommit(ctx: DayContext, gang: GangId, kind: "bribe" | "community", asset: Asset): number {
-  return ceilSafe(streetPrice(kind, asset) / strengthPerMember(ctx, gang, asset.district));
+/** Credits to bribe a street official (core officials cost more). */
+export function bribePrice(ctx: Pick<DayContext, "core">, asset: Asset): number {
+  const mult = asset.district === ctx.core ? RULES.coreBribeMultiplier : 1;
+  return ceilSafe(RULES.bribeCredits * mult * asset.points);
+}
+
+/** Smallest bribe that works: the price on the street, more than the holder paid on a held official. */
+export function minBribe(ctx: Pick<DayContext, "core">, asset: Asset): number {
+  const price = bribePrice(ctx, asset);
+  return asset.holder === null ? price : Math.max(price, asset.loyalty + 1);
+}
+
+/** Members a threat costs (lost if it fails). */
+export const threatenCost = (asset: Asset): number => Math.max(1, ceilSafe(RULES.threatenRate * asset.points));
+
+/** Chance a threat works: the gang's share of the district's points, capped. */
+export function threatenChance(assets: Record<string, Asset>, gang: GangId, district: DistrictId): number {
+  const pts = pointsHeld(assetsByDistrict(assets)[district], gang);
+  return Math.min(RULES.threatenMaxChance, pts / RULES.poolPoints);
 }
 
 /** What an attacker has to beat: base strength plus garrison, doubled for an HQ building. */
@@ -181,6 +202,8 @@ export function reservation(a: QueuedAction): { members: number; credits: number
       return { members: 0, credits: 0 };
     case "hire":
       return { members: 0, credits: a.members * RULES.hireCost };
+    case "bribe":
+      return { members: 0, credits: a.credits };
     default:
       return { members: a.members, credits: 0 };
   }

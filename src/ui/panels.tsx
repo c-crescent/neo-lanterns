@@ -8,7 +8,10 @@ import {
   distanceMultiplierFor,
   incomeFor,
   makeContext,
+  minBribe,
   minCommit,
+  threatenChance,
+  threatenCost,
   salaryFor,
   strengthPerMember,
   totalMembers,
@@ -34,7 +37,11 @@ function describe(s: GameState, q: QueuedAction): string {
   const where = `${a.name}, ${s.world.districts[a.district]!.name}`;
   switch (q.kind) {
     case "bribe":
-      return `Bribe ${where} (${q.members})`;
+      return `Bribe ${where} (${n0(q.credits)} credits)`;
+    case "coup":
+      return `Coup against ${where} (${q.members})`;
+    case "threaten":
+      return `Threaten ${where} (${q.members})`;
     case "community":
       return `Build community at ${where} (${q.members})`;
     case "attack":
@@ -164,21 +171,37 @@ function AssetRow({
   const mine = asset.holder === me.id;
   const rival = holder !== null && !mine;
   const street = holder === null;
-  const kind = asset.kind === "official" ? "bribe" : "community";
+  const official = asset.kind === "official";
   const spm = strengthPerMember(ctx, me.id, asset.district);
   const suggested = street
-    ? minCommit(ctx, me.id, kind, asset)
+    ? official
+      ? Math.ceil((defenceOf(asset) * 1.2 + 1) / spm)
+      : minCommit(ctx, me.id, asset)
     : rival
       ? Math.ceil((defenceOf(asset) * 1.2 + 1) / spm)
       : 5;
   const [amount, setAmount] = useState<number | null>(null);
+  const [offer, setOffer] = useState<number | null>(null);
   const value = amount ?? suggested;
+  const minOffer = official && !mine ? minBribe(ctx, asset) : 0;
+  const offerValue = offer ?? minOffer;
+  const cost = threatenCost(asset);
+  const chance = threatenChance(game.assets, me.id, asset.district);
   const queued = game.queue.some((q) => "asset" in q && q.asset === asset.id);
-  const go = (k: "bribe" | "community" | "attack" | "reinforce" | "reduce") => {
+  const go = (k: "community" | "attack" | "coup" | "reinforce" | "reduce") => {
     dispatch({ type: "queue", action: { kind: k, asset: asset.id, members: value } });
     setAmount(null);
   };
   const mult = distanceMultiplierFor(ctx, me.id, asset.district);
+  const membersInput = (label: string) => (
+    <input
+      type="number"
+      min={1}
+      value={value}
+      onChange={(e) => setAmount(Math.max(1, Math.floor(+e.target.value || 1)))}
+      aria-label={label}
+    />
+  );
 
   return (
     <li className="asset">
@@ -206,28 +229,16 @@ function AssetRow({
       </div>
       {!queued && (
         <div className="row">
-          {street && (
+          {street && !official && (
             <>
-              <input
-                type="number"
-                min={1}
-                value={value}
-                onChange={(e) => setAmount(Math.max(1, Math.floor(+e.target.value || 1)))}
-                aria-label="Members to commit"
-              />
-              <button onClick={() => go(kind)}>{kind === "bribe" ? "Bribe" : "Build community"}</button>
+              {membersInput("Members to commit")}
+              <button onClick={() => go("community")}>Build community</button>
               <small>min {suggested}</small>
             </>
           )}
-          {rival && (
+          {rival && !official && (
             <>
-              <input
-                type="number"
-                min={1}
-                value={value}
-                onChange={(e) => setAmount(Math.max(1, Math.floor(+e.target.value || 1)))}
-                aria-label="Members to commit"
-              />
+              {membersInput("Members to commit")}
               <button onClick={() => go("attack")}>Attack</button>
               <small>
                 strength {n1(value * spm)}
@@ -235,15 +246,51 @@ function AssetRow({
               </small>
             </>
           )}
-          {mine && (
+          {official && !mine && (
             <>
               <input
                 type="number"
-                min={1}
-                value={value}
-                onChange={(e) => setAmount(Math.max(1, Math.floor(+e.target.value || 1)))}
-                aria-label="Members to add"
+                min={minOffer}
+                value={offerValue}
+                onChange={(e) => setOffer(Math.max(1, Math.floor(+e.target.value || 1)))}
+                aria-label="Credits to offer"
               />
+              <button
+                onClick={() => {
+                  dispatch({ type: "queue", action: { kind: "bribe", asset: asset.id, credits: offerValue } });
+                  setOffer(null);
+                }}
+              >
+                {street ? "Bribe" : "Outbid"}
+              </button>
+              <small>min {n0(minOffer)} credits</small>
+            </>
+          )}
+          {official && !mine && (
+            <>
+              {membersInput("Members for the coup")}
+              <button onClick={() => go("coup")}>Coup</button>
+              <small>
+                strength {n1(value * spm)}
+                {mult > 1 ? ` (×${n1(1 / mult)} far)` : ""}
+              </small>
+            </>
+          )}
+          {rival && official && (
+            <>
+              <button
+                onClick={() =>
+                  dispatch({ type: "queue", action: { kind: "threaten", asset: asset.id, members: cost } })
+                }
+              >
+                Threaten ({cost})
+              </button>
+              <small>{Math.round(chance * 100)}% · all lost if it fails</small>
+            </>
+          )}
+          {mine && (
+            <>
+              {membersInput("Members to add")}
               <button onClick={() => go("reinforce")}>Reinforce</button>
               <button disabled={asset.garrison <= 1} onClick={() => go("reduce")}>
                 Reduce

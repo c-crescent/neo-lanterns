@@ -5,6 +5,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.2-alpha] - 2026-12-05
+
+### Changed
+
+- Officials have three orders: **bribe** (now credits, 24 per point, 5× in the core; highest offer wins, and a held official needs more than its `loyalty`), **threaten** (members, lost on failure; chance is the gang's share of the district) and **coup** (members, like an attack; installs a new, differently named official). Buildings keep community and attack. `bribeRate` is replaced by `bribeCredits`.
+- Every official gets a random name at game start (`"<title> <person>"`, unique). `Asset` gains `title` and `loyalty`.
+- The AI bribes street officials with spare credits and coups rival officials like it attacks buildings; it does not threaten yet.
+- Inflation: every credit amount is 100× (starting credits, income, salary, hire cost). Balance is unchanged.
+
+### Added
+
+- Special core rules: the core has no buildings, only 10 officials worth 1,000 points (Chairman of the City 200, Mayor 130, Police Commissioner 110, seven corporate CEOs at 80 each; `CORE_OFFICIALS` in `constants.ts`). Each gang starts holding one random CEO (never shared); the rest start on the street. Core officials cost 5× to bribe (`coreBribeMultiplier`).
+
 ## [0.2.1-alpha] - 2026-12-05
 
 ### Changed

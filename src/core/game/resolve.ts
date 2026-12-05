@@ -3,6 +3,7 @@ import { Rng } from "../rng/rng";
 import type { AssetId, GameState, GangId, QueuedAction } from "../types";
 import { planGang } from "./ai";
 import { RULES } from "./constants";
+import { personName } from "./names";
 import {
   assetIds,
   casualties,
@@ -17,11 +18,14 @@ import {
   makeContext,
   pointsHeld,
   assetsByDistrict,
+  bribePrice,
   recruitsFor,
   reservation,
   salaryFor,
   strengthPerMember,
-  streetPrice,
+  communityPrice,
+  threatenChance,
+  minBribe,
   totalMembers,
   winThresholds,
 } from "./rules";
@@ -48,6 +52,8 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const rng = new Rng(s.rng);
   const orderRng = rng.fork("order");
   const aiRng = rng.fork("ai");
+  const threatRng = rng.fork("threaten");
+  const coupRng = rng.fork("coup");
   const ctx = makeContext(s); // start-of-day distances and officials: the cost shown when queuing is the cost paid
   const say = (text: string, gang?: GangId) => s.log.push({ day: s.day, text, ...(gang ? { gang } : {}) });
   const name = (g: GangId) => s.gangs[g]!.name;
@@ -77,6 +83,14 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const order = orderRng.shuffle(alive);
   const refund = (q: Queued, members = reservation(q.action).members) => {
     s.gangs[q.gang]!.free += members;
+  };
+  const refundCredits = (q: Queued) => {
+    s.gangs[q.gang]!.credits += reservation(q.action).credits;
+  };
+  const dropHolder = (asset: (typeof s.assets)[string]) => {
+    if (asset.holder) s.gangs[asset.holder]!.free += asset.garrison; // the old holder's crew goes home
+    asset.holder = null;
+    asset.garrison = 0;
   };
 
   // ---- 2. garrison actions (reinforce, withdraw, hire) go first, in the day's random gang order
@@ -115,15 +129,50 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         if (kinds.includes(q.action.kind)) (m[(q.action as { asset: AssetId }).asset] ??= []).push(q);
     return m;
   };
-  const streetQs = byAsset(["bribe", "community"]);
+  // bribes: credits, highest offer wins; a held official needs more than its loyalty
+  const bribeQs = byAsset(["bribe"]);
+  for (const id of Object.keys(bribeQs).sort()) {
+    const asset = s.assets[id]!;
+    const need = minBribe(ctx, asset);
+    const offer = (q: Queued) => (q.action as { credits: number }).credits;
+    const qs = bribeQs[id]!.filter((q) => {
+      const ok = asset.holder !== q.gang && (asset.holder === null || s.gangs[asset.holder]!.alive) && offer(q) >= need;
+      if (!ok) refundCredits(q);
+      return ok;
+    });
+    if (!qs.length) continue;
+    const top = Math.max(...qs.map(offer));
+    const winners = qs.filter((q) => offer(q) === top);
+    qs.forEach((q) => {
+      if (!(winners.length === 1 && winners[0] === q)) refundCredits(q);
+    });
+    if (winners.length !== 1) {
+      say(`Rival bribes for ${asset.name} in ${districtOf(id)} cancelled each other out.`);
+      continue;
+    }
+    const w = winners[0]!;
+    const from = asset.holder;
+    dropHolder(asset);
+    asset.holder = w.gang;
+    asset.loyalty = top;
+    say(
+      from
+        ? `${name(w.gang)} outbid ${name(from)} for ${asset.name} in ${districtOf(id)}.`
+        : `${name(w.gang)} bribed ${asset.name} in ${districtOf(id)}.`,
+      w.gang,
+    );
+  }
+
+  // community: members, strongest gang takes a street building
+  const streetQs = byAsset(["community"]);
   for (const id of Object.keys(streetQs).sort()) {
     const asset = s.assets[id]!;
     const qs = streetQs[id]!;
-    if (asset.holder !== null) {
+    if (asset.holder !== null || asset.kind !== "building") {
       qs.forEach((q) => refund(q));
       continue;
     }
-    const price = streetPrice(qs[0]!.action.kind === "bribe" ? "bribe" : "community", asset);
+    const price = communityPrice(asset);
     const power = qs.map(
       (q) => (q.action as { members: number }).members * strengthPerMember(ctx, q.gang, asset.district),
     );
@@ -162,17 +211,43 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     else say(`${asset.name} in ${districtOf(id)} stayed on the street after a standoff.`);
   }
 
-  // ---- 4. attacks, pooled per asset
-  const attackQs = byAsset(["attack"]);
+  // ---- 3b. threats: every member is lost if it fails, none if it works
+  const threatQs = byAsset(["threaten"]);
+  for (const id of Object.keys(threatQs).sort()) {
+    const asset = s.assets[id]!;
+    for (const q of threatQs[id]!) {
+      const holder = asset.holder;
+      if (holder === null || holder !== q.target || holder === q.gang || !s.gangs[holder]!.alive) {
+        refund(q);
+        continue;
+      }
+      const chance = threatenChance(s.assets, q.gang, asset.district);
+      if (threatRng.next() < chance) {
+        refund(q);
+        dropHolder(asset);
+        say(`${name(q.gang)} frightened ${asset.name} in ${districtOf(id)} out of ${name(holder)}'s pocket.`, q.gang);
+      } else
+        say(`${name(q.gang)}'s threat to ${asset.name} in ${districtOf(id)} fell flat; the crew was lost.`, q.gang);
+    }
+  }
+
+  // ---- 4. attacks on buildings and coups on officials, pooled per asset
+  const attackQs = byAsset(["attack", "coup"]);
   for (const id of Object.keys(attackQs).sort()) {
     const asset = s.assets[id]!;
     const defender = asset.holder;
     const qs = attackQs[id]!.filter((q) => {
-      const ok = defender !== null && defender === q.target && defender !== q.gang && s.gangs[defender]!.alive;
+      const ok =
+        defender === q.target &&
+        defender !== q.gang &&
+        (defender === null || s.gangs[defender]!.alive) &&
+        (q.action.kind === "coup") === (asset.kind === "official");
       if (!ok) refund(q);
       return ok;
     });
-    if (!qs.length || defender === null) continue;
+    if (!qs.length) continue;
+    const coup = asset.kind === "official";
+    const verb = coup ? "coup against" : "attack on";
     const D = defenceOf(asset);
     const members = qs.map((q) => (q.action as { members: number }).members);
     const A = qs.reduce((sum, q, i) => sum + members[i]! * strengthPerMember(ctx, q.gang, asset.district), 0);
@@ -185,14 +260,23 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     if (A <= D) {
       qs.forEach((q, i) => refund(q, survivors[i]));
       asset.garrison = defenderLeft;
-      say(`${qs.map((q) => name(q.gang)).join(" and ")} failed to take ${where} from ${name(defender)}.`, defender);
+      say(
+        `${qs.map((q) => name(q.gang)).join(" and ")} failed in the ${verb} ${where}${defender ? ` held by ${name(defender)}` : ""}.`,
+        defender ?? undefined,
+      );
     } else if (qs.length === 1) {
-      s.gangs[defender]!.free += defenderLeft;
+      if (defender) s.gangs[defender]!.free += defenderLeft;
       asset.holder = qs[0]!.gang;
       asset.garrison = survivors[0]!;
-      say(`${name(qs[0]!.gang)} took ${where} from ${name(defender)}.`, qs[0]!.gang);
+      if (coup) {
+        const old = asset.name;
+        const person = personName(coupRng, new Set([old.slice((asset.title ?? "").length + 1)]));
+        asset.name = `${asset.title} ${person}`;
+        asset.loyalty = bribePrice(ctx, asset);
+        say(`${name(qs[0]!.gang)} toppled ${old} and installed ${asset.name} in ${districtOf(id)}.`, qs[0]!.gang);
+      } else say(`${name(qs[0]!.gang)} took ${where} from ${name(defender!)}.`, qs[0]!.gang);
     } else {
-      s.gangs[defender]!.free += defenderLeft;
+      if (defender) s.gangs[defender]!.free += defenderLeft;
       qs.forEach((q, i) => refund(q, survivors[i]));
       asset.holder = null;
       asset.garrison = 0;

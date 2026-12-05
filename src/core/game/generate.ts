@@ -1,16 +1,47 @@
 import { Rng } from "../rng/rng";
 import type { Asset, District, DistrictId, GameState, Gang, GangId } from "../types";
 import { generateWorld, type WorldOptions } from "../world/generate";
-import { RULES } from "./constants";
-import { BUILDING_ADJECTIVES, GANG_TEMPLATES, OFFICIAL_TITLES, buildingTypesFor } from "./names";
-import { ceilSafe, computeControl, coreDistrictId, districtIds, hopsFrom } from "./rules";
+import { CORE_OFFICIALS, RULES } from "./constants";
+import {
+  BUILDING_ADJECTIVES,
+  CORPORATIONS,
+  GANG_TEMPLATES,
+  OFFICIAL_TITLES,
+  buildingTypesFor,
+  personName,
+} from "./names";
+import { bribePrice, ceilSafe, computeControl, coreDistrictId, districtIds, hopsFrom } from "./rules";
 
 export interface GameOptions extends WorldOptions {
   /** 4 to 6 by default (seeded); at most the number of gang templates. */
   gangCount?: number;
 }
 
-function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null): Asset[] {
+/** The core: no buildings, only the city's ten officials (see `CORE_OFFICIALS`), all on the street. */
+function genCoreAssets(rng: Rng, district: District, used: Set<string>): Asset[] {
+  const corps = rng.shuffle(CORPORATIONS);
+  let next = 0;
+  return CORE_OFFICIALS.map((o, i) => {
+    const title = o.corporation ? `${corps[next++]!} CEO` : o.title;
+    const person = personName(rng, used);
+    used.add(person);
+    return {
+      id: `${district.id}-a${String(i).padStart(2, "0")}`,
+      district: district.id,
+      kind: "official" as const,
+      name: `${title} ${person}`,
+      title,
+      points: o.points,
+      holder: null,
+      garrison: 0,
+      hq: false,
+      recruiter: false,
+      loyalty: 0,
+    };
+  });
+}
+
+function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, used: Set<string>): Asset[] {
   const buildings = rng.int(RULES.buildingsMin, RULES.buildingsMax) - (hqGang ? 1 : 0);
   const officials = rng.int(RULES.officialsMin, RULES.officialsMax);
   const landmarks = rng.int(RULES.landmarksMin, RULES.landmarksMax);
@@ -21,6 +52,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null): A
     kind: "building" | "official";
     weight: number;
     name: string;
+    title?: string;
     recruiter: boolean;
   }
   const specs: Spec[] = [];
@@ -34,7 +66,19 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null): A
     });
   }
   for (let i = 0; i < officials; i++)
-    specs.push({ kind: "official", weight: 1.5 + rng.next() * 1.5, name: rng.pick(OFFICIAL_TITLES), recruiter: false });
+    specs.push({
+      kind: "official",
+      weight: 1.5 + rng.next() * 1.5,
+      name: "",
+      title: rng.pick(OFFICIAL_TITLES),
+      recruiter: false,
+    });
+  for (const sp of specs)
+    if (sp.title) {
+      const person = personName(rng, used);
+      used.add(person);
+      sp.name = `${sp.title} ${person}`;
+    }
 
   const pool = RULES.poolPoints - (hqGang ? RULES.hqPoints : 0);
   const totalWeight = specs.reduce((s, x) => s + x.weight, 0);
@@ -57,11 +101,13 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null): A
     district: district.id,
     kind: s.kind,
     name: s.name,
+    ...(s.title ? { title: s.title } : {}),
     points: pts[i]!,
     holder: null,
     garrison: 0,
     hq: false,
     recruiter: s.recruiter,
+    loyalty: 0,
   }));
   if (hqGang)
     out.push({
@@ -74,6 +120,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null): A
       garrison: 0,
       hq: true,
       recruiter: false,
+      loyalty: 0,
     });
   out.forEach((a, i) => (a.id = `${district.id}-a${String(i).padStart(2, "0")}`));
   return out;
@@ -130,18 +177,30 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
   const aRng = root.fork("assets");
   const assets: Record<string, Asset> = {};
   const byDistrict: Record<DistrictId, Asset[]> = {};
+  const usedNames = new Set<string>(); // no two officials share a name
   for (const d of ids) {
     const hq = gl.map((g) => gangs[g]!).find((g) => g.hq === d) ?? null;
-    byDistrict[d] = genDistrictAssets(aRng.fork(d), world.districts[d]!, hq);
+    byDistrict[d] =
+      d === core
+        ? genCoreAssets(aRng.fork(d), world.districts[d]!, usedNames)
+        : genDistrictAssets(aRng.fork(d), world.districts[d]!, hq, usedNames);
     for (const a of byDistrict[d]!) assets[a.id] = a;
   }
 
   // ---- starting influence
   const sRng = root.fork("start");
+  const cRng = root.fork("ceos");
   const hops = Object.fromEntries(gl.map((g) => [g, hopsFrom(world, [gangs[g]!.hq])]));
   for (const d of ids) {
     const owner = gl.find((g) => gangs[g]!.hq === d);
     const list = byDistrict[d]!;
+    if (d === core) {
+      // Each gang is friendly with one random CEO (never shared) and starts holding that seat.
+      const ceos = byDistrict[d]!.filter((a) => a.title?.endsWith(" CEO"));
+      const friends = cRng.shuffle(ceos);
+      gl.forEach((g, i) => (friends[i]!.holder = g));
+      continue; // the rest of the core starts on the street
+    }
     if (owner) {
       // The HQ building plus the biggest other buildings, up to about 700 points.
       let sum = RULES.hqPoints;
@@ -173,6 +232,12 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
         deficit[best]! -= a.points;
       }
     }
+  }
+
+  // Officials a gang starts with were bought at the going price.
+  for (const id of Object.keys(assets).sort()) {
+    const a = assets[id]!;
+    if (a.kind === "official" && a.holder) a.loyalty = bribePrice({ core }, a);
   }
 
   // ---- starting garrisons: HQ first, then its district, then nearest. What a gang can't garrison goes back to the street.

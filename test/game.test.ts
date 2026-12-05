@@ -5,17 +5,33 @@ import {
   assetsByDistrict,
   endDay,
   generateGame,
+  bribePrice,
+  makeContext,
+  minBribe,
+  minCommit,
   pointsHeld,
+  threatenCost,
   step,
   winThresholds,
   type GameState,
   type Planner,
+  type QueuedAction,
 } from "../src/core";
 
 const idle: Planner = () => [];
 const started = (seed = "t1") => step(generateGame(seed), { type: "choose-gang", gang: "g0" });
 
 describe("game generation", () => {
+  it("gives every official a unique random name", () => {
+    const s = generateGame("names");
+    const officials = Object.values(s.assets).filter((a) => a.kind === "official");
+    expect(
+      officials.every((a) => a.title && a.name.startsWith(a.title + " ") && a.name.length > a.title.length + 3),
+    ).toBe(true);
+    expect(new Set(officials.map((a) => a.name)).size).toBe(officials.length);
+    expect(generateGame("names")).toEqual(s);
+  });
+
   it("is deterministic and plain JSON", () => {
     const a = generateGame("same");
     expect(generateGame("same")).toEqual(a);
@@ -30,6 +46,7 @@ describe("game generation", () => {
       for (const d of Object.keys(s.world.districts)) {
         const list = by[d]!;
         expect(list.reduce((n, a) => n + a.points, 0)).toBe(RULES.poolPoints);
+        if (s.world.districts[d]!.circle !== undefined) continue; // the core is special, see below
         const b = list.filter((a) => a.kind === "building").length;
         const o = list.length - b;
         expect(b).toBeGreaterThanOrEqual(20);
@@ -37,6 +54,27 @@ describe("game generation", () => {
         expect(o).toBeGreaterThanOrEqual(3);
         expect(o).toBeLessThanOrEqual(5);
       }
+    }
+  });
+
+  it("fills the core with ten officials, one CEO held by each gang and no buildings", () => {
+    for (let i = 0; i < 20; i++) {
+      const s = generateGame("c" + i);
+      const core = Object.keys(s.world.districts).find((d) => s.world.districts[d]!.circle !== undefined)!;
+      const list = assetsByDistrict(s.assets)[core]!;
+      expect(list).toHaveLength(10);
+      expect(list.every((a) => a.kind === "official" && !a.hq)).toBe(true);
+      // Each gang holds exactly one CEO, no two the same; everything else is on the street.
+      const held = list.filter((a) => a.holder !== null);
+      expect(held.every((a) => a.title!.endsWith(" CEO"))).toBe(true);
+      expect(held.map((a) => a.holder).sort()).toEqual(Object.keys(s.gangs).sort());
+      const titles = list.map((a) => a.title!);
+      expect(titles).toContain("Mayor");
+      expect(titles).toContain("Police Commissioner");
+      expect(titles).toContain("Chairman of the City");
+      expect(titles.filter((n) => n.endsWith(" CEO"))).toHaveLength(7);
+      expect(new Set(list.map((a) => a.name)).size).toBe(10);
+      expect(s.control[core]).toBeNull();
     }
   });
 
@@ -104,21 +142,33 @@ describe("actions", () => {
   it("reserves members for a street takeover and refuses to overspend them", () => {
     const s = started();
     const g = s.gangs.g0!;
-    const target = Object.values(s.assets).find((a) => a.holder === null && a.kind === "official")!;
-    const q = step(s, { type: "queue", action: { kind: "bribe", asset: target.id, members: g.free } });
+    const [target, other] = Object.values(s.assets).filter((a) => a.holder === null && a.kind === "building");
+    const q = step(s, { type: "queue", action: { kind: "community", asset: target!.id, members: g.free } });
     expect(q.gangs.g0!.free).toBe(0);
-    const other = Object.values(s.assets).find(
-      (a) => a.holder === null && a.kind === "official" && a.id !== target.id,
-    )!;
-    expect(() => step(q, { type: "queue", action: { kind: "bribe", asset: other.id, members: 1 } })).toThrow();
+    expect(() => step(q, { type: "queue", action: { kind: "community", asset: other!.id, members: 1 } })).toThrow();
   });
 
-  it("only lets bribes hit officials and community hit buildings", () => {
+  it("reserves credits for a bribe and refunds them on cancel", () => {
     const s = started();
-    const building = Object.values(s.assets).find((a) => a.holder === null && a.kind === "building")!;
-    expect(() => step(s, { type: "queue", action: { kind: "bribe", asset: building.id, members: 50 } })).toThrow(
+    const target = Object.values(s.assets).find((a) => a.holder === null && a.kind === "official")!;
+    const price = minBribe(makeContext(s), target);
+    const q = step(s, { type: "queue", action: { kind: "bribe", asset: target.id, credits: price } });
+    expect(q.gangs.g0!.credits).toBe(s.gangs.g0!.credits - price);
+    expect(step(q, { type: "cancel", index: 0 }).gangs.g0!.credits).toBe(s.gangs.g0!.credits);
+    expect(() => step(s, { type: "queue", action: { kind: "bribe", asset: target.id, credits: price - 1 } })).toThrow(
       InvalidActionError,
     );
+  });
+
+  it("keeps each action on its own kind of asset", () => {
+    const s = started();
+    const building = Object.values(s.assets).find((a) => a.holder === null && a.kind === "building")!;
+    const official = Object.values(s.assets).find((a) => a.holder === null && a.kind === "official")!;
+    const q = (action: QueuedAction) => () => step(s, { type: "queue", action });
+    expect(q({ kind: "bribe", asset: building.id, credits: 99999 })).toThrow(InvalidActionError);
+    expect(q({ kind: "coup", asset: building.id, members: 1 })).toThrow(InvalidActionError);
+    expect(q({ kind: "community", asset: official.id, members: 50 })).toThrow(InvalidActionError);
+    expect(q({ kind: "threaten", asset: official.id, members: 1 })).toThrow(InvalidActionError); // street: nobody to threaten
   });
 });
 
@@ -136,24 +186,128 @@ describe("a day", () => {
     expect(day.gangs.g0!.credits).not.toBe(s.gangs.g0!.credits);
   });
 
-  it("takes a street asset when enough members are committed and stations them there", () => {
+  it("takes a street building when enough members are committed and stations them there", () => {
     const s = started("street");
-    const me = s.gangs.g0!;
-    const target = Object.values(s.assets)
-      .filter((a) => a.holder === null && a.kind === "official" && a.district === me.hq)
-      .sort((a, b) => a.points - b.points)[0];
-    if (!target) return;
-    const need = Math.ceil(RULES.bribeRate * target.points);
-    const q = step(s, { type: "queue", action: { kind: "bribe", asset: target.id, members: need } });
+    const target = Object.values(s.assets).find((a) => a.holder === null && a.kind === "building")!;
+    const need = minCommit(makeContext(s), "g0", target);
+    const q = step(s, { type: "queue", action: { kind: "community", asset: target.id, members: need } });
     const after = endDay(q, idle);
     expect(after.assets[target.id]!.holder).toBe("g0");
     expect(after.assets[target.id]!.garrison).toBe(need);
   });
 
+  it("bribes a street official with credits: the highest offer wins, losers are refunded", () => {
+    let s: GameState = started("bribe");
+    const target = Object.values(s.assets).find((a) => a.holder === null && a.kind === "official")!;
+    const price = minBribe(makeContext(s), target);
+    s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits: 1e7 } } };
+    const q = step(s, { type: "queue", action: { kind: "bribe", asset: target.id, credits: price } });
+    const after = endDay(q, idle);
+    expect(after.assets[target.id]!.holder).toBe("g0");
+    expect(after.assets[target.id]!.loyalty).toBe(price);
+    expect(after.assets[target.id]!.garrison).toBe(0);
+
+    // a rival planner that outbids by one credit takes it and the first gang's credits stay spent
+    const rivalBids: Planner = (st, g) =>
+      g.id === "g1" ? [{ kind: "bribe", asset: target.id, credits: price + 1 }] : [];
+    const rivalState = { ...s, gangs: { ...s.gangs, g1: { ...s.gangs.g1!, credits: 1e7 } } };
+    const contested = endDay(
+      step(rivalState, { type: "queue", action: { kind: "bribe", asset: target.id, credits: price } }),
+      rivalBids,
+    );
+    expect(contested.assets[target.id]!.holder).toBe("g1");
+    expect(contested.gangs.g0!.credits).toBeGreaterThan(1e7 - price); // refunded (plus income, minus salary)
+  });
+
+  it("lets a rival outbid the holder of an official, but only above what the holder paid", () => {
+    let s: GameState = started("outbid");
+    const target = Object.values(s.assets).find((a) => a.kind === "official" && a.holder && a.holder !== "g0");
+    if (!target) return;
+    s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits: 1e7 } } };
+    const need = minBribe(makeContext(s), target);
+    expect(need).toBe(Math.max(target.loyalty + 1, need));
+    expect(() => step(s, { type: "queue", action: { kind: "bribe", asset: target.id, credits: need - 1 } })).toThrow();
+    const after = endDay(step(s, { type: "queue", action: { kind: "bribe", asset: target.id, credits: need } }), idle);
+    expect(after.assets[target.id]!.holder).toBe("g0");
+    expect(after.assets[target.id]!.loyalty).toBe(need);
+  });
+
+  it("charges 5x the bribe price for core officials", () => {
+    const s = started("corebribe");
+    const ctx = makeContext(s);
+    const core = Object.values(s.assets).find(
+      (a) => a.holder === null && s.world.districts[a.district]!.circle !== undefined,
+    )!;
+    const normal = Math.ceil(RULES.bribeCredits * core.points);
+    expect(bribePrice(ctx, core)).toBe(normal * RULES.coreBribeMultiplier);
+  });
+
+  it("threatens a rival's official: a lucky threat frees it and costs nothing, a miss loses every member", () => {
+    const s0: GameState = started("threat");
+    const target = Object.values(s0.assets).find((a) => a.kind === "official" && a.holder && a.holder !== "g0")!;
+    const cost = threatenCost(target);
+    // owns the whole district, so the chance is capped at 90%; run several seeds-worth of days
+    let freed = 0;
+    let lost = 0;
+    for (let i = 0; i < 40; i++) {
+      let s: GameState = { ...s0, rng: [i + 1, 7, 11, 13] };
+      s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, free: 500, credits: 1e7 } } };
+      const assets = { ...s.assets };
+      for (const a of Object.values(assets))
+        if (a.district === target.district && a.id !== target.id) assets[a.id] = { ...a, holder: "g0" };
+      s = { ...s, assets };
+      const q = step(s, { type: "queue", action: { kind: "threaten", asset: target.id, members: cost } });
+      const base = endDay(s, idle).gangs.g0!.free; // the same day with no threat
+      const after = endDay(q, idle);
+      if (after.assets[target.id]!.holder === null) {
+        freed++;
+        expect(after.gangs.g0!.free).toBe(base); // members came back
+      } else {
+        lost++;
+        expect(after.gangs.g0!.free).toBe(base - cost); // members gone
+      }
+    }
+    expect(freed).toBeGreaterThan(0);
+    expect(lost).toBeGreaterThan(0);
+  });
+
+  it("only lets a threat cost its fixed price", () => {
+    const s = started("threat2");
+    const target = Object.values(s.assets).find((a) => a.kind === "official" && a.holder && a.holder !== "g0")!;
+    const cost = threatenCost(target);
+    expect(() => step(s, { type: "queue", action: { kind: "threaten", asset: target.id, members: cost + 1 } })).toThrow(
+      InvalidActionError,
+    );
+    expect(cost).toBeLessThan(Math.ceil(RULES.defenceBase * target.points + target.garrison));
+  });
+
+  it("a successful coup installs a new, differently named official for the gang", () => {
+    let s: GameState = started("coup");
+    const target = Object.values(s.assets).find((a) => a.kind === "official" && a.holder && a.holder !== "g0")!;
+    s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, free: 5000, credits: 1e7 } } };
+    const q = step(s, { type: "queue", action: { kind: "coup", asset: target.id, members: 4000 } });
+    const after = endDay(q, idle);
+    const now = after.assets[target.id]!;
+    expect(now.holder).toBe("g0");
+    expect(now.title).toBe(target.title);
+    expect(now.name).not.toBe(target.name);
+    expect(now.name.startsWith(target.title!)).toBe(true);
+    expect(now.garrison).toBeGreaterThan(0);
+  });
+
+  it("a coup works on street officials too", () => {
+    let s: GameState = started("coup2");
+    const target = Object.values(s.assets).find((a) => a.kind === "official" && a.holder === null)!;
+    s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, free: 5000, credits: 1e7 } } };
+    const after = endDay(step(s, { type: "queue", action: { kind: "coup", asset: target.id, members: 4000 } }), idle);
+    expect(after.assets[target.id]!.holder).toBe("g0");
+    expect(after.assets[target.id]!.name).not.toBe(target.name);
+  });
+
   it("lets a strong attack flip a rival asset, with casualties on both sides", () => {
     let s: GameState = started("war");
     const rival = Object.values(s.gangs).find((g) => g.id !== "g0")!;
-    const victim = Object.values(s.assets).find((a) => a.holder === rival.id && !a.hq)!;
+    const victim = Object.values(s.assets).find((a) => a.holder === rival.id && !a.hq && a.kind === "building")!;
     // give the player a big army, far from home the multiplier applies, so commit generously
     s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, free: 5000, credits: 1e6 } } };
     const q = step(s, { type: "queue", action: { kind: "attack", asset: victim.id, members: 4000 } });

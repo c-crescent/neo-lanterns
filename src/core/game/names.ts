@@ -60,6 +60,82 @@ export const BUILDING_ADJECTIVES = [
   "Signal",
 ];
 
+export const FIRST_NAMES = [
+  "Kessa",
+  "Orin",
+  "Mira",
+  "Dax",
+  "Juno",
+  "Tavish",
+  "Lena",
+  "Ravi",
+  "Sable",
+  "Corin",
+  "Ines",
+  "Bram",
+  "Yuki",
+  "Odessa",
+  "Teo",
+  "Nadia",
+  "Wren",
+  "Hale",
+  "Petra",
+  "Soren",
+  "Anika",
+  "Lucan",
+  "Mei",
+  "Gideon",
+  "Zara",
+  "Emil",
+  "Ilse",
+  "Marek",
+  "Thea",
+  "Vik",
+];
+
+export const LAST_NAMES = [
+  "Vance",
+  "Tal",
+  "Okafor",
+  "Lindqvist",
+  "Marlowe",
+  "Sato",
+  "Quill",
+  "Brandt",
+  "Reyes",
+  "Volkov",
+  "Adeyemi",
+  "Castellan",
+  "Frost",
+  "Ng",
+  "Halloran",
+  "Ito",
+  "Moreau",
+  "Strand",
+  "Pryce",
+  "Danvers",
+  "Kowal",
+  "Iyer",
+  "Rennick",
+  "Sorrel",
+  "Tanaka",
+  "Voss",
+  "Whitlock",
+  "Yang",
+  "Zeller",
+  "Hartigan",
+];
+
+/** A random full name; avoids `avoid` when it can (a coup installs somebody different). */
+export function personName(rng: { pick<T>(items: readonly T[]): T }, avoid: ReadonlySet<string> = new Set()): string {
+  let name = "";
+  for (let i = 0; i < 50; i++) {
+    name = `${rng.pick(FIRST_NAMES)} ${rng.pick(LAST_NAMES)}`;
+    if (!avoid.has(name)) break;
+  }
+  return name;
+}
+
 export const OFFICIAL_TITLES = [
   "Councillor",
   "Police Chief",
@@ -69,4 +145,18 @@ export const OFFICIAL_TITLES = [
   "Licensing Clerk",
   "Tax Assessor",
   "Fire Marshal",
+];
+
+/** Corporations whose CEOs sit in the core (seven are drawn per game). */
+export const CORPORATIONS = [
+  "Arasaka Row",
+  "Helix Meridian",
+  "Kestrel Biotech",
+  "Orbital Freight",
+  "Vantablack Media",
+  "Sunrise Arms",
+  "Cobalt Logistics",
+  "Paragon Energy",
+  "Mirage Finance",
+  "Zenith Robotics",
 ];

@@ -7,6 +7,7 @@ import {
   ceilSafe,
   defenceOf,
   distanceMultiplierFor,
+  bribePrice,
   minCommit,
   pointsHeld,
   salaryFor,
@@ -27,10 +28,14 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   let free = g.free;
 
   // hire
-  const reserve = salaryFor(totalMembers(s.assets, g)) * RULES.aiHireReserveDays + 60;
-  if (g.credits > reserve && free < 25) {
-    const n = Math.min(25, Math.floor((g.credits - reserve) / RULES.hireCost));
-    if (n > 0) out.push({ kind: "hire", members: n });
+  const reserve = salaryFor(totalMembers(s.assets, g)) * RULES.aiHireReserveDays + 6000;
+  let spare = g.credits - reserve; // credits above the cushion: for hiring, then bribes
+  if (spare > 0 && free < 25) {
+    const n = Math.min(25, Math.floor(spare / RULES.hireCost));
+    if (n > 0) {
+      out.push({ kind: "hire", members: n });
+      spare -= n * RULES.hireCost;
+    }
   }
 
   // reinforce big assets (and the HQ) up to a posture; cautious gangs fortify more
@@ -68,29 +73,42 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     for (const t of targets) {
       if (done >= Math.ceil(g.aggression * 3)) break;
       if (t.raw <= free && t.raw <= free * 0.7 + 1) {
-        out.push({ kind: "attack", asset: t.a.id, members: t.raw });
+        out.push({ kind: t.a.kind === "official" ? "coup" : "attack", asset: t.a.id, members: t.raw });
         free -= t.raw;
         done++;
       }
     }
   }
 
-  // street takeovers, best value per member first, favouring districts it already has a foothold in
+  // street officials: bribed with spare credits, best value first, favouring districts it already has a foothold in
+  const footing = (a: Asset) => {
+    const near = 1 + 2 * Math.min(1, pointsHeld(by[a.district], g.id) / 600);
+    return near * (s.control[a.district] === g.id ? 0.7 : 1) * (0.85 + rng.next() * 0.3);
+  };
+  const officials = all
+    .filter((a) => a.holder === null && a.kind === "official")
+    .map((a) => ({ a, price: bribePrice(ctx, a) }))
+    .map((c) => ({ ...c, util: (c.a.points * footing(c.a)) / c.price }))
+    .sort((x, y) => y.util - x.util || (x.a.id < y.a.id ? -1 : 1));
+  for (const c of officials) {
+    if (c.price > spare) continue;
+    out.push({ kind: "bribe", asset: c.a.id, credits: c.price });
+    spare -= c.price;
+  }
+
+  // street buildings, best value per member first
   const budget = Math.floor(free * (1 - g.aggression * 0.4 * 0.6));
   const street = all
-    .filter((a) => a.holder === null)
+    .filter((a) => a.holder === null && a.kind === "building")
     .map((a: Asset) => {
-      const kind: "bribe" | "community" = a.kind === "official" ? "bribe" : "community";
-      const raw = minCommit(ctx, g.id, kind, a);
-      const near = 1 + 2 * Math.min(1, pointsHeld(by[a.district], g.id) / 600);
-      const pull = s.control[a.district] === g.id ? 0.7 : 1;
-      return { a, kind, raw, util: ((a.points * near * pull) / raw) * (0.85 + rng.next() * 0.3) };
+      const raw = minCommit(ctx, g.id, a);
+      return { a, raw, util: (a.points * footing(a)) / raw };
     })
     .sort((x, y) => y.util - x.util || (x.a.id < y.a.id ? -1 : 1));
   let spent = 0;
   for (const c of street) {
     if (spent + c.raw > budget) continue;
-    out.push({ kind: c.kind, asset: c.a.id, members: c.raw });
+    out.push({ kind: "community", asset: c.a.id, members: c.raw });
     spent += c.raw;
   }
   return out;

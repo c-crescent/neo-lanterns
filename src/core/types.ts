@@ -53,6 +53,10 @@ export interface Asset {
   hq: boolean;
   /** Supplies a few recruits a day while held. */
   recruiter: boolean;
+  /** Officials only: the office (`name` is "<title> <person>"). */
+  title?: string;
+  /** Officials only: credits the current holder paid for it. A rival must offer more to sway it. */
+  loyalty: number;
 }
 
 export interface Gang {
@@ -79,7 +83,9 @@ export interface Gang {
 
 /** What a gang can queue for the day. `members` is the strength committed (hire: members to buy). */
 export type QueuedAction =
-  | { kind: "bribe" | "community" | "attack" | "reinforce"; asset: AssetId; members: number }
+  | { kind: "community" | "attack" | "coup" | "threaten" | "reinforce"; asset: AssetId; members: number }
+  /** Officials only: `credits` is the offer. The highest offer wins; a held official needs more than its loyalty. */
+  | { kind: "bribe"; asset: AssetId; credits: number }
   /** Take members off a garrison (at least 1 stays); they rejoin the free pool at the start of the day. */
   | { kind: "reduce"; asset: AssetId; members: number }
   | { kind: "withdraw"; asset: AssetId }
