@@ -5,8 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0-alpha] - 2026-12-05
+
 ### Added
 
+- Territory game: 4-6 gangs with unique non-core HQs, 20-30 buildings and 3-5 officials per district (1,000 points each), control at 600 / hold at 500, members as the action currency, credits for salaries and hiring, bribe / community / attack / reinforce / withdraw orders, casualties, desertion, elimination, and the core / sweep win paths (40% / 65%). AI gangs differ by aggression. The rules are in `src/core/game/`; tunables are in `constants.ts`.
+- Reduce order: take members off a garrison (at least 1 stays); they rejoin the free pool at the start of the day.
+- UI for it: gang pick screen, End day, map tinted by controller with HQ stars, your status, victory progress, hiring and order queue on the left, the selected district's assets and event log on the right.
 - New map UI (the old one was removed): circuit-board district backgrounds in black / gold / red, one pattern accent and a seal per trait. All colours are `--nl-*` tokens in `src/ui/theme.css`.
 - Three district traits: `plaza` (corporate), `highrise` (wealthy elites) and `industrial`. They have no gameplay effect yet.
 - A circular city centre district (`d0`, `District.circle`) in the middle of every map. It is never a starting home, and its trait table (`CENTER_TRAITS` in `generate.ts`) is ready to be weighted.

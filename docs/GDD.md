@@ -1,20 +1,136 @@
 # Neo Lanterns: game design outline
 
+Single-player cyberpunk gang war on a city map. Every run comes from a seed. Turn-based: one turn is one day.
+
+Items marked **(default)** are my assumptions, not yet confirmed. All numbers are placeholders to be tuned with a balance simulation.
+
 ## Pillars
 
-1. **Territory:** districts form a graph. Factions build influence in a district; the one with the most (above a threshold) owns it and collects its income.
-2. **Factions:** a reputation matrix between all factions. Raids, alliances, betrayals and random events move it. Hostility drives AI targeting.
-3. **Mercenaries:** rare, powerful characters hired on contracts. Their traits and loyalty shape missions. A merc with low loyalty can be bought out by a rival.
-4. **Seeds:** the seed decides map, factions, mercs and events. Players can share seeds and compare runs.
+1. **Territory:** districts form a graph. Each district is a set of buildings and officials; gangs fight to take them over, and whoever holds enough of a district's influence controls it and collects its income.
+2. **Gangs:** 4 to 6 rival gangs per game, each with its own aggression, colour, money and manpower. The player picks one; the rest are AI.
+3. **Seeds:** the seed decides the map, every district's buildings, the gangs and their starting positions. Players can share seeds.
+
+(Factions-as-reputation-matrix and mercenaries from the first outline are parked until the territory system works.)
+
+## Territory system (first system)
+
+### Districts hold assets
+
+- Every district always holds exactly **1,000 points of influence**.
+- Those points sit in **assets**: **20 to 30 buildings** plus a handful of **officials** (about 3 to 5 **(default)**). Each asset is worth some points, and the values add up to exactly 1,000.
+- Values are **uneven**: a few large landmarks hold most of the points, the rest are small. Traits bias which kinds of buildings appear (data centres in data hubs, factories in industrial districts, and so on).
+- Each asset has **one holder**: a gang, or the **street** (nobody). Assets are never split.
+- A gang's **influence** in a district is the sum of the points of the assets it holds. The street's influence is the rest.
+- **Held assets pay a little income:** each asset a gang holds pays **0.01 credits per point per day** **(default)**, even if the gang does not control the district.
+- **Officials give abilities:** each official a gang holds makes that gang's actions in the official's district cost **10% fewer members** **(default)**, stacking up to 50%. Specific official types and their own abilities (a police chief, a councillor, an inspector) are to be defined later.
+- **The HQ building is special** **(default)**: it is worth 200 points, it supplies **about 1 extra recruit a day**, and its garrison counts **double** when defending.
+
+### Control
+
+- A gang **takes control at 600 points (60%) or more** and **keeps it until it falls below 500 (50%)**. Control is recalculated every day.
+- Because the street starts with 500 to 700 points in neutral districts, no gang can control a neutral district at the start.
+
+### Members and credits
+
+Gangs have two resources:
+
+- **Gang members** are what is _spent_ to take assets. Members are either **free** (available) or **stationed** on an asset as its **garrison**.
+- **Credits** pay **salaries** and, later, **upgrades** (to be built). Credits are never spent on actions.
+
+**Salaries:** every day each member costs **0.25 credits** **(default)**, free or stationed. Credits are whole numbers, so the daily bill is the members ÷ 4, rounded up.
+
+**Unpaid salaries:** when credits run out, members **desert** in proportion to the shortfall. **Free members leave first.** If that is not enough, garrisons leave: smallest assets first (seeded tie-break), and an asset that loses any garrison member reverts to the street, with its remaining members returning to the free pool **(default)**.
+
+**Recruiting:**
+
+- **Hire with credits:** **6 credits per member** **(default, balance-tested)**, queued like an action; the recruits are free from the next day. At 10 credits, poor gangs (many members, little money) won far more often than rich ones; at 6 the two are about even.
+- **Controlled districts supply recruits:** each controlled district adds **members per day by trait** **(default)**, as a weight against a base of 0.3 members a day: slums 0.9, industrial 0.6, black market 0.6, arms depot 0.45, none 0.3, clinic 0.3, plaza 0.15, data hub 0.15, highrise 0.09. Fractions carry over to the next day. (All recruit rates were cut by 70% after balance testing: at the old rates members piled up faster than salaries could be paid.)
+- **Certain buildings supply recruits:** some building types (bars, gyms and the like **(default)**, to be defined) generate members each day while you hold them, about 0.15 a day each **(default)**.
+
+### Gangs and the start
+
+- Each new game generates **4 to 6 gangs** (seeded). Each gets a **unique headquarters district, never the core** (no two start next to each other **(default)**).
+- **Money and manpower trade off.** Each gang has a seeded **wealth** from 0.5 to 1.5 **(default)**. It starts with `400 × wealth` credits and `60 ÷ wealth` members: from 600 credits and 40 members (rich, few) to 200 credits and 120 members (poor, many).
+- **HQ district:** the **HQ building is worth exactly 200 points** and the gang holds it. The gang also holds **other buildings in the district that bring its total to about 70% (700 points)**, i.e. about 500 points of other buildings **(default: the 700 includes the HQ)**. Because assets are whole, the total is reached as closely as the asset values allow, and never below 600. The rest is street.
+- **Neutral districts:** the street holds **50% to 70%** (random per district). The remaining 30% to 50% is distributed across the gangs, **weighted by how close the district is to each gang's HQ** (closer means a bigger share), with some randomness. No gang starts above 50% in a neutral district.
+- **Starting garrisons:** every asset a gang starts with is garrisoned from its members, HQ first, with **0.03 members per point, rounded up** **(default)**. An asset the gang cannot garrison starts as street. **Every gang always starts controlling its HQ:** the HQ building is garrisoned first, then the other buildings in the HQ district, so the gang always starts with at least 600 points there **(default)**.
+- After generation the player **picks which gang to play**.
+- Each gang has its own **aggression** level (0 to 1) that differentiates how the AI plays. The exact behaviour is **to be defined later**; the field exists from the start.
+- Each gang has its own **faction hue**. Black / gold / red is reserved for the neutral UI and never used for a gang. Proposed palette: `#3ad6ff` (cyan), `#b26bff` (violet), `#c6ff3a` (lime), `#ff3ad0` (magenta), `#4a7bff` (blue), `#3affb4` (mint).
+
+### Actions
+
+A gang commits **free members** to its actions and can queue as many as it has members for. Every action that takes an asset has a **strength**: the number of members committed, adjusted for distance and officials (see below).
+
+| Action          | Target                                   | Effect                                                                         |
+| --------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
+| Bribe officials | A street-held **official** **(default)** | Commit at least the asset's price in members; the strongest gang takes it      |
+| Build community | A street-held **building** **(default)** | Commit at least the asset's price in members; the strongest gang takes it      |
+| Attack          | Any asset **held by a rival**            | **You choose the strength.** It wins only if it beats the garrison (see below) |
+| Reinforce       | An asset **you hold**                    | Add free members to its garrison, raising its defence                          |
+| Withdraw        | An asset **you hold** **(default)**      | It reverts to the street and its garrison returns to your free pool            |
+| Hire            | **Members** (not an asset) **(default)** | Spend credits to add free members, available the next day                      |
+
+- **Price (bribe and community):** the **minimum members** needed to take a street asset, proportional to its points with a different rate per action **(default)**: bribe 0.04 members per point, community 0.03, rounded up. A 150-point landmark costs 6 members to bribe and 5 to build into. Committing more than the price makes you stronger against rivals going for the same asset, and the extra members stay as the garrison.
+- **Strength:** a gang's committed members, divided by the **distance multiplier** and by the **official discount** **(default)**.
+  - **Distance:** graph hops from the gang's nearest controlled district: ×1 in a controlled district, ×1.33 at 1 hop, ×2 at 2, ×4 at 3 or more. A gang that controls nothing uses ×4 everywhere. Distance uses control as of the **start** of the day.
+  - **Officials:** each official a gang holds in the target's district makes its strength 10% higher (before dividing), up to 50%.
+- **Defence:** a held asset's defence is its **base strength plus its garrison**, doubled for an HQ building. The **base strength is a defender's advantage that every held asset has: 0.04 × its points** **(default)** (a 150-point landmark has 6), whether or not anyone is stationed on it. Reinforcing raises the garrison with no cap, the limit being your free members and your salary bill **(default)**.
+
+### Combat
+
+Every asset a gang holds has a defence (base strength plus garrison), and an attack is a strength contest against it. All attacks on one asset are pooled and resolved together **(default)**:
+
+1. Add up the **total attacking strength** `A` of every gang attacking the asset, and compare it to the defender's strength `D`.
+2. **`A` is not more than `D`:** the attack **fails**. The asset stays with its holder.
+3. **`A` beats `D` and exactly one gang attacked:** that gang **takes the asset**. Its surviving committed members become the new garrison, and the defender's survivors return to the defender's free pool.
+4. **`A` beats `D` and several gangs attacked:** the asset is **contested** and **returns to the street**. Every side's survivors return to their free pools.
+5. **Casualties on both sides, always:** whoever wins, both sides lose members, and the **loser loses more, the winner less, depending on the gap in strength** **(default formula)**. With `r = A ÷ (A + D)`, the attackers lose `max(7%, 60% × (1 − r))` of their committed members and the defender loses `max(5%, 50% × r)` of its garrison (members only, not the base strength), rounded up. Even a crushing victory costs the attacker at least 7% and the defender at least 5% (at least 1 member each). With several attackers, every attacker loses at that same rate. Attackers lose slightly more than defenders, to offset how cheap attacking was in testing **(default numbers)**.
+
+A **street asset** that several gangs go for is a strength contest between the gangs: the **highest strength wins** it. A tie leaves it as street. A lone gang with enough members simply takes it, with no casualties.
+
+**A contested street takeover has casualties too, but fewer than an attack** **(default formula)**: the winner is one side (strength `W`) and all the other gangs together are the other (strength `L`). With `r = W ÷ (W + L)`, the winner loses `max(2%, 25% × (1 − r))` of its committed members and every other gang loses `max(2%, 25% × r)` of theirs, rounded up (at least 1). That is half the rate and a lower floor than an attack. In a tie, every gang loses at the `r = 0.5` rate (12.5%). The survivors of the losers return to their free pools; the winner's survivors become the garrison.
+
+### The day
+
+1. **Queue:** the player queues any number of actions, choosing the strength of each. **Members (or credits for hiring) are reserved when queued**; cancelling or reordering is free and refunds them. Then the player presses **End Turn**.
+2. AI gangs queue their actions (each on its own seeded random stream).
+3. **Garrison actions resolve first:** every gang's Reinforce, Withdraw and Hire, in the **seeded random gang order for the day**.
+4. **Street takeovers** (bribe and build community): each asset goes to the strongest committed gang.
+5. **Attacks** are resolved asset by asset, as above. An attack on an asset that is no longer held by the rival it was aimed at (it was withdrawn, for example) fails and refunds.
+6. **Control** is recalculated.
+7. **Income:** each controlled district pays its controller **20 credits** a day **(default)**, times a trait multiplier (placeholder, tuned later), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
+8. **Salaries** are paid; any shortfall causes **desertion**.
+9. Win and loss are checked, then the day advances.
+
+There are **no passive takeovers** in this version: assets change hands only through actions.
+
+### What the player can see
+
+**Ownership only:** you can see who holds every asset and who controls every district, and the **garrison on each asset** **(default)**, since an attack has to beat it. You cannot see rivals' free members or credits.
+
+### Winning and losing
+
+A gang wins by either:
+
+- **Core path:** control the core AND at least **40%** of all districts (8 of 20), or
+- **Sweep path:** control at least **65%** of the non-core districts (13 of 19), core not needed.
+
+Thresholds are computed from the district count. Rivals can win too, which is a loss for the player. A gang is **eliminated** when it **controls no district** (checked at the end of each day); if that is the player, the player loses. Elimination is permanent. The gang's remaining assets revert to the street and its members disband **(default)**. **Last gang standing wins:** if only one gang is left, it wins. **Day limit (for testing): 200 days.** If nobody has won by then, the gang controlling the most districts wins, then the one holding the most points **(default tie-break)**. If several gangs meet a win condition on the same day, the one controlling more districts wins, then the one holding more points.
+
+### The core
+
+The core uses the normal rules for now. Its asset count, values and income are hooks, so special core rules can be added later.
 
 ## Roadmap
 
-- [x] Seeded RNG, world generation, basic tick (income, AI expansion, ownership, diplomatic drift)
-- [x] Action log, replayable versioned saves, push-influence action
-- [x] Voronoi district map; neighbours = cells sharing a border (rules v2)
-- [x] 20 districts with a circular city centre; more district traits (plaza, highrise, industrial) (rules v4)
-- [ ] More player actions: raid, defend, negotiate
-- [ ] Merc contracts, missions and combat resolution
-- [ ] Event deck (seeded), district traits with real effects
-- [ ] Win and lose conditions, score screen
-- [ ] Move the map to PixiJS and set the art direction
+- [x] Seeded RNG and district map generation (20 districts, circular core, 9 traits)
+- [x] Map UI: circuit-board backgrounds, seals, layout (header, map, two columns)
+- [ ] District assets: buildings and officials summing to 1,000 points
+- [ ] Gangs: generation, unique non-core HQs, wealth, starting members and credits, starting influence and garrisons, player pick
+- [ ] Territory rules: control with hysteresis, strength and distance, garrisons, combat and casualties
+- [ ] Actions and the daily loop: queue, resolution order, income, recruiting, salaries and desertion
+- [ ] Win and loss conditions
+- [ ] Gang AI, with per-gang aggression
+- [ ] Territory UI: gang pick screen, action queue, End Turn, ownership on the map, district asset list
+- [ ] Upgrades (paid with credits), trait effects, events, saves and replay

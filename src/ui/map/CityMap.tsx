@@ -50,8 +50,17 @@ function geometry(districts: Record<string, District>): Geo[] {
     });
 }
 
+/** Who holds a district, drawn as a tint over its circuit art. */
+export interface Owner {
+  color: string;
+  name: string;
+  hq: boolean;
+}
+
 export interface CityMapProps {
   world: World;
+  /** District id -> controlling gang (omitted or missing = nobody). */
+  owners?: Record<string, Owner | undefined>;
   selected: string | null;
   onSelect: (id: string) => void;
 }
@@ -81,7 +90,7 @@ const SharedDefs = memo(function SharedDefs() {
   );
 });
 
-export function CityMap({ world, selected, onSelect }: CityMapProps) {
+export function CityMap({ world, owners, selected, onSelect }: CityMapProps) {
   const geos = useMemo(() => geometry(world.districts), [world.districts]);
 
   return (
@@ -113,6 +122,7 @@ export function CityMap({ world, selected, onSelect }: CityMapProps) {
           cx={cx}
           cy={cy}
           selected={selected === d.id}
+          owner={owners?.[d.id]}
           corners={d.cell}
           onSelect={onSelect}
         />
@@ -127,11 +137,12 @@ interface CellProps {
   cx: number;
   cy: number;
   selected: boolean;
+  owner: Owner | undefined;
   corners: readonly (readonly [number, number])[];
   onSelect: (id: string) => void;
 }
 
-const Cell = memo(function Cell({ d, points, cx, cy, selected, corners, onSelect }: CellProps) {
+const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, onSelect }: CellProps) {
   const h = SEAL / 2;
   const c = 6; // seal corner chamfer
   const label = TRAIT_LABEL[d.trait];
@@ -149,6 +160,19 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, corners, onSelect
         />
         <polygon className="sl" points={points} fill="none" strokeWidth="2" strokeOpacity=".75" />
       </g>
+      {owner && (
+        <polygon
+          points={points}
+          pointerEvents="none"
+          fill={owner.color}
+          fillOpacity=".16"
+          stroke={owner.color}
+          strokeOpacity=".9"
+          strokeWidth="5"
+          strokeLinejoin="round"
+          clipPath={`url(#cm-c-${d.id})`}
+        />
+      )}
       {d.circle !== undefined && (
         <g pointerEvents="none" fill="none">
           <circle
@@ -195,6 +219,12 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, corners, onSelect
       <text className="lbl sub" x={f1(cx)} y={f1(cy + 52)}>
         {label.zh}
       </text>
+      {owner && (
+        <text className="lbl owner" x={f1(cx)} y={f1(cy + 70)} fill={owner.color}>
+          {owner.hq ? "★ " : ""}
+          {owner.name}
+        </text>
+      )}
       <polygon className="hit" points={points} />
     </g>
   );

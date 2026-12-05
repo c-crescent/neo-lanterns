@@ -1,0 +1,301 @@
+import { clone } from "../clone";
+import { Rng } from "../rng/rng";
+import type { AssetId, GameState, GangId, QueuedAction } from "../types";
+import { planGang } from "./ai";
+import { RULES } from "./constants";
+import {
+  assetIds,
+  casualties,
+  ceilSafe,
+  computeControl,
+  controlledBy,
+  coreDistrictId,
+  defenceOf,
+  districtIds,
+  gangIds,
+  incomeFor,
+  makeContext,
+  pointsHeld,
+  assetsByDistrict,
+  recruitsFor,
+  reservation,
+  salaryFor,
+  strengthPerMember,
+  streetPrice,
+  totalMembers,
+  winThresholds,
+} from "./rules";
+
+interface Queued {
+  gang: GangId;
+  action: QueuedAction;
+  /** For attacks: who held the asset when the day began. */
+  target: GangId | null;
+}
+
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
+/**
+ * Resolve one day. Pure: returns a new state. Order, as in the GDD:
+ * garrison actions, street takeovers, attacks, control, income and recruits, salaries and desertion,
+ * eliminations, then the win check.
+ */
+/** Plans an AI gang's day. Tests inject a no-op to isolate a scenario. */
+export type Planner = typeof planGang;
+
+export function endDay(prev: GameState, planner: Planner = planGang): GameState {
+  const s = clone(prev);
+  const rng = new Rng(s.rng);
+  const orderRng = rng.fork("order");
+  const aiRng = rng.fork("ai");
+  const ctx = makeContext(s); // start-of-day distances and officials: the cost shown when queuing is the cost paid
+  const say = (text: string, gang?: GangId) => s.log.push({ day: s.day, text, ...(gang ? { gang } : {}) });
+  const name = (g: GangId) => s.gangs[g]!.name;
+  const districtOf = (a: AssetId) => s.world.districts[s.assets[a]!.district]!.name;
+  const controlBefore = { ...s.control };
+
+  // ---- 1. everyone queues; reserved members and credits come out of the pools now
+  const alive = gangIds(s.gangs).filter((g) => s.gangs[g]!.alive);
+  const queued: Queued[] = [];
+  const holderAtStart = (a: AssetId) => s.assets[a]?.holder ?? null;
+  for (const g of alive) {
+    let plan: QueuedAction[];
+    if (g === s.player) {
+      plan = s.queue; // already reserved when the player queued it
+    } else {
+      plan = planner(s, s.gangs[g]!, ctx, aiRng.fork(g));
+      for (const a of plan) {
+        const r = reservation(a);
+        s.gangs[g]!.free -= r.members;
+        s.gangs[g]!.credits -= r.credits;
+      }
+    }
+    for (const action of plan)
+      queued.push({ gang: g, action, target: "asset" in action ? holderAtStart(action.asset) : null });
+  }
+  s.queue = [];
+  const order = orderRng.shuffle(alive);
+  const refund = (q: Queued, members = reservation(q.action).members) => {
+    s.gangs[q.gang]!.free += members;
+  };
+
+  // ---- 2. garrison actions (reinforce, withdraw, hire) go first, in the day's random gang order
+  for (const g of order)
+    for (const q of queued.filter((x) => x.gang === g)) {
+      const a = q.action;
+      if (a.kind === "reinforce") {
+        const asset = s.assets[a.asset]!;
+        if (asset.holder === g) asset.garrison += a.members;
+        else refund(q);
+      } else if (a.kind === "reduce") {
+        const asset = s.assets[a.asset]!;
+        if (asset.holder === g) {
+          const out = Math.min(a.members, asset.garrison - 1);
+          if (out > 0) {
+            asset.garrison -= out;
+            s.gangs[g]!.free += out;
+          }
+        }
+      } else if (a.kind === "withdraw") {
+        const asset = s.assets[a.asset]!;
+        if (asset.holder === g) {
+          s.gangs[g]!.free += asset.garrison;
+          asset.holder = null;
+          asset.garrison = 0;
+          say(`${name(g)} pulled out of ${asset.name} in ${districtOf(asset.id)}.`, g);
+        }
+      } else if (a.kind === "hire") s.gangs[g]!.pendingHire += a.members;
+    }
+
+  // ---- 3. street takeovers: the strongest committed gang gets the asset
+  const byAsset = (kinds: string[]) => {
+    const m: Record<AssetId, Queued[]> = {};
+    for (const g of order)
+      for (const q of queued.filter((x) => x.gang === g))
+        if (kinds.includes(q.action.kind)) (m[(q.action as { asset: AssetId }).asset] ??= []).push(q);
+    return m;
+  };
+  const streetQs = byAsset(["bribe", "community"]);
+  for (const id of Object.keys(streetQs).sort()) {
+    const asset = s.assets[id]!;
+    const qs = streetQs[id]!;
+    if (asset.holder !== null) {
+      qs.forEach((q) => refund(q));
+      continue;
+    }
+    const price = streetPrice(qs[0]!.action.kind === "bribe" ? "bribe" : "community", asset);
+    const power = qs.map(
+      (q) => (q.action as { members: number }).members * strengthPerMember(ctx, q.gang, asset.district),
+    );
+    const max = Math.max(...power);
+    const winners = qs.filter((_, i) => power[i] === max);
+    if (qs.length === 1) {
+      const q = qs[0]!;
+      const m = (q.action as { members: number }).members;
+      if (max + 1e-9 >= price) {
+        asset.holder = q.gang;
+        asset.garrison = m;
+      } else refund(q, m);
+      continue;
+    }
+    // Contested by several gangs: casualties on every side, fewer than in an attack.
+    const unique = winners.length === 1;
+    const others = power.reduce((x, y) => x + y, 0) - (unique ? max : 0);
+    const r = unique ? max / (max + others) : 0.5;
+    qs.forEach((q, i) => {
+      const m = (q.action as { members: number }).members;
+      const winner = unique && power[i] === max;
+      const rate = winner
+        ? Math.max(RULES.streetLossFloor, RULES.streetLossCeil * (1 - r))
+        : Math.max(RULES.streetLossFloor, RULES.streetLossCeil * r);
+      const left = m - casualties(rate, m);
+      if (winner && max + 1e-9 >= price) {
+        asset.holder = q.gang;
+        asset.garrison = left;
+      } else refund(q, left);
+    });
+    if (unique && max + 1e-9 >= price)
+      say(
+        `${name(winners[0]!.gang)} beat ${qs.length - 1} rival(s) to ${asset.name} in ${districtOf(id)}.`,
+        winners[0]!.gang,
+      );
+    else say(`${asset.name} in ${districtOf(id)} stayed on the street after a standoff.`);
+  }
+
+  // ---- 4. attacks, pooled per asset
+  const attackQs = byAsset(["attack"]);
+  for (const id of Object.keys(attackQs).sort()) {
+    const asset = s.assets[id]!;
+    const defender = asset.holder;
+    const qs = attackQs[id]!.filter((q) => {
+      const ok = defender !== null && defender === q.target && defender !== q.gang && s.gangs[defender]!.alive;
+      if (!ok) refund(q);
+      return ok;
+    });
+    if (!qs.length || defender === null) continue;
+    const D = defenceOf(asset);
+    const members = qs.map((q) => (q.action as { members: number }).members);
+    const A = qs.reduce((sum, q, i) => sum + members[i]! * strengthPerMember(ctx, q.gang, asset.district), 0);
+    const r = A + D > 0 ? A / (A + D) : 0.5;
+    const attackerRate = Math.max(RULES.attackerLossFloor, RULES.attackerLossCeil * (1 - r));
+    const defenderRate = Math.max(RULES.defenderLossFloor, RULES.defenderLossCeil * r);
+    const survivors = members.map((m) => m - casualties(attackerRate, m));
+    const defenderLeft = asset.garrison - casualties(defenderRate, asset.garrison);
+    const where = `${asset.name} in ${districtOf(id)}`;
+    if (A <= D) {
+      qs.forEach((q, i) => refund(q, survivors[i]));
+      asset.garrison = defenderLeft;
+      say(`${qs.map((q) => name(q.gang)).join(" and ")} failed to take ${where} from ${name(defender)}.`, defender);
+    } else if (qs.length === 1) {
+      s.gangs[defender]!.free += defenderLeft;
+      asset.holder = qs[0]!.gang;
+      asset.garrison = survivors[0]!;
+      say(`${name(qs[0]!.gang)} took ${where} from ${name(defender)}.`, qs[0]!.gang);
+    } else {
+      s.gangs[defender]!.free += defenderLeft;
+      qs.forEach((q, i) => refund(q, survivors[i]));
+      asset.holder = null;
+      asset.garrison = 0;
+      say(`${where} was fought over by ${qs.length} gangs and fell to the street.`);
+    }
+  }
+
+  // ---- 5. control, then income and recruits
+  s.control = computeControl(s.control, s.assets, s.gangs, s.world);
+  for (const g of alive) {
+    const gang = s.gangs[g]!;
+    gang.credits = round2(gang.credits + incomeFor(s, g));
+    gang.free += gang.pendingHire;
+    gang.pendingHire = 0;
+    gang.carry += recruitsFor(s, g);
+    const whole = Math.floor(gang.carry);
+    gang.carry -= whole;
+    gang.free += whole;
+  }
+
+  // ---- 6. salaries; when credits run out members desert, free ones first, then whole garrisons (smallest assets first)
+  for (const g of alive) {
+    const gang = s.gangs[g]!;
+    const salary = salaryFor(totalMembers(s.assets, gang));
+    if (gang.credits >= salary) {
+      gang.credits = round2(gang.credits - salary);
+      continue;
+    }
+    let need = ceilSafe((salary - gang.credits) / RULES.salaryPerMember);
+    const quitting = need;
+    gang.credits = 0;
+    const fromFree = Math.min(need, gang.free);
+    gang.free -= fromFree;
+    need -= fromFree;
+    const held = assetIds(s.assets)
+      .map((id) => s.assets[id]!)
+      .filter((a) => a.holder === g)
+      .sort((x, y) => x.points - y.points || (x.id < y.id ? -1 : 1));
+    for (const a of held) {
+      if (need <= 0) break;
+      const leaves = Math.min(need, a.garrison);
+      need -= leaves;
+      gang.free += a.garrison - leaves; // the rest of that garrison goes back to the pool
+      a.holder = null;
+      a.garrison = 0;
+    }
+    say(`${name(g)} could not pay its crew: ${quitting - Math.max(0, need)} members deserted.`, g);
+  }
+
+  // ---- 7. control again, then eliminations: a gang that controls no district is out for good
+  s.control = computeControl(s.control, s.assets, s.gangs, s.world);
+  for (const g of alive) {
+    const gang = s.gangs[g]!;
+    if (controlledBy(s.control, g).length > 0) continue;
+    gang.alive = false;
+    gang.eliminatedOnDay = s.day;
+    gang.free = 0;
+    gang.pendingHire = 0;
+    for (const id of assetIds(s.assets))
+      if (s.assets[id]!.holder === g) Object.assign(s.assets[id]!, { holder: null, garrison: 0 });
+    say(`${gang.name} is finished: it controls no district.`, g);
+  }
+  s.control = computeControl(s.control, s.assets, s.gangs, s.world);
+  for (const d of districtIds(s.world)) {
+    const was = controlBefore[d] ?? null;
+    const now = s.control[d] ?? null;
+    if (was !== now && now) say(`${name(now)} took control of ${s.world.districts[d]!.name}.`, now);
+    else if (was !== now && was && s.gangs[was]!.alive)
+      say(`${name(was)} lost control of ${s.world.districts[d]!.name}.`, was);
+  }
+
+  // ---- 8. win and loss
+  const survivors = gangIds(s.gangs).filter((g) => s.gangs[g]!.alive);
+  const count = (g: GangId) => controlledBy(s.control, g).length;
+  const points = (g: GangId) => {
+    const by = assetsByDistrict(s.assets);
+    return Object.values(by).reduce((sum, list) => sum + pointsHeld(list, g), 0);
+  };
+  const best = (gs: GangId[]) =>
+    gs.slice().sort((a, b) => count(b) - count(a) || points(b) - points(a) || (a < b ? -1 : 1))[0]!;
+  const core = coreDistrictId(s.world);
+  const need = winThresholds(districtIds(s.world).length);
+  const winners = survivors.filter(
+    (g) => (s.control[core] === g && count(g) >= need.core) || count(g) - (s.control[core] === g ? 1 : 0) >= need.sweep,
+  );
+  if (s.player && !s.gangs[s.player]!.alive) {
+    s.status = { kind: "over", winner: null, path: "player-eliminated" };
+    say("You are out. The game is over.");
+  } else if (winners.length) {
+    const w = best(winners);
+    s.status = { kind: "over", winner: w, path: s.control[core] === w && count(w) >= need.core ? "core" : "sweep" };
+  } else if (survivors.length === 1) {
+    s.status = { kind: "over", winner: survivors[0]!, path: "last-standing" };
+  } else if (s.day >= RULES.dayLimit) {
+    s.status = { kind: "over", winner: best(survivors), path: "day-limit" };
+  }
+  if (s.status.kind === "over") {
+    const w = s.status.winner;
+    say(w ? `${name(w)} wins (${s.status.path}).` : "The game is over.", w ?? undefined);
+  } else s.day += 1;
+
+  rng.next();
+  s.rng = rng.state();
+  s.log = s.log.slice(-RULES.logLimit);
+  return s;
+}

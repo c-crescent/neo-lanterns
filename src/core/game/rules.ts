@@ -1,0 +1,187 @@
+import type { Asset, DistrictId, GameState, Gang, GangId, QueuedAction, World } from "../types";
+import { RULES, TRAIT_INCOME, TRAIT_RECRUIT } from "./constants";
+
+/** Math.ceil that ignores float noise like 6.000000000000001. */
+export const ceilSafe = (x: number) => Math.ceil(x - 1e-9);
+
+export const districtIds = (world: World) => Object.keys(world.districts).sort();
+export const assetIds = (assets: Record<string, Asset>) => Object.keys(assets).sort();
+export const gangIds = (gangs: Record<string, Gang>) => Object.keys(gangs).sort();
+
+export function coreDistrictId(world: World): DistrictId {
+  const id = districtIds(world).find((d) => world.districts[d]!.circle !== undefined);
+  if (!id) throw new Error("world has no city centre");
+  return id;
+}
+
+export function assetsByDistrict(assets: Record<string, Asset>): Record<DistrictId, Asset[]> {
+  const out: Record<DistrictId, Asset[]> = {};
+  for (const id of assetIds(assets)) (out[assets[id]!.district] ??= []).push(assets[id]!);
+  return out;
+}
+
+export const pointsHeld = (list: readonly Asset[] | undefined, gang: GangId): number =>
+  (list ?? []).reduce((s, a) => s + (a.holder === gang ? a.points : 0), 0);
+
+/** Breadth-first hops from a set of districts; unreachable districts are Infinity. */
+export function hopsFrom(world: World, sources: readonly DistrictId[]): Record<DistrictId, number> {
+  const dist: Record<DistrictId, number> = {};
+  for (const d of districtIds(world)) dist[d] = Infinity;
+  const queue = [...sources];
+  for (const s of sources) dist[s] = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const c = queue[i]!;
+    for (const n of world.districts[c]!.neighbors)
+      if (dist[n]! > dist[c]! + 1) {
+        dist[n] = dist[c]! + 1;
+        queue.push(n);
+      }
+  }
+  return dist;
+}
+
+/**
+ * Control with hysteresis: a gang takes a district at 600 points and keeps it until it falls below 500.
+ * Only one gang can hold 600 of 1,000, so there is never a tie.
+ */
+export function computeControl(
+  prev: Record<DistrictId, GangId | null>,
+  assets: Record<string, Asset>,
+  gangs: Record<string, Gang>,
+  world: World,
+): Record<DistrictId, GangId | null> {
+  const by = assetsByDistrict(assets);
+  const out: Record<DistrictId, GangId | null> = {};
+  for (const d of districtIds(world)) {
+    const cur = prev[d] ?? null;
+    if (cur && gangs[cur]?.alive && pointsHeld(by[d], cur) >= RULES.controlHold) {
+      out[d] = cur;
+      continue;
+    }
+    out[d] = null;
+    for (const g of gangIds(gangs))
+      if (gangs[g]!.alive && pointsHeld(by[d], g) >= RULES.controlTake) {
+        out[d] = g;
+        break;
+      }
+  }
+  return out;
+}
+
+export const controlledBy = (control: Record<DistrictId, GangId | null>, gang: GangId): DistrictId[] =>
+  Object.keys(control)
+    .sort()
+    .filter((d) => control[d] === gang);
+
+export function totalMembers(assets: Record<string, Asset>, gang: Gang): number {
+  let n = gang.free;
+  for (const id of assetIds(assets)) if (assets[id]!.holder === gang.id) n += assets[id]!.garrison;
+  return n;
+}
+
+/** Whole credits: members / 4, rounded up. */
+export const salaryFor = (members: number) => ceilSafe(members * RULES.salaryPerMember);
+
+export function incomeFor(state: Pick<GameState, "assets" | "control" | "world">, gang: GangId): number {
+  let inc = 0;
+  for (const d of controlledBy(state.control, gang))
+    inc += RULES.incomePerDistrict * TRAIT_INCOME[state.world.districts[d]!.trait];
+  for (const id of assetIds(state.assets))
+    if (state.assets[id]!.holder === gang) inc += RULES.incomePerPoint * state.assets[id]!.points;
+  return inc;
+}
+
+export function recruitsFor(state: Pick<GameState, "assets" | "control" | "world">, gang: GangId): number {
+  let r = 0;
+  for (const d of controlledBy(state.control, gang))
+    r += RULES.recruitBase * TRAIT_RECRUIT[state.world.districts[d]!.trait];
+  for (const id of assetIds(state.assets)) {
+    const a = state.assets[id]!;
+    if (a.holder !== gang) continue;
+    if (a.recruiter) r += RULES.recruiterYield;
+    if (a.hq) r += RULES.hqRecruit;
+  }
+  return r;
+}
+
+/** Win thresholds scale with the number of districts: [core path, sweep path]. */
+export function winThresholds(districtCount: number): { core: number; sweep: number } {
+  return {
+    core: ceilSafe(RULES.coreFraction * districtCount),
+    sweep: ceilSafe(RULES.sweepFraction * (districtCount - 1)),
+  };
+}
+
+/**
+ * Start-of-day numbers that actions are priced against, so the cost you see when queuing is the cost you pay.
+ */
+export interface DayContext {
+  /** Hops from each gang's nearest controlled district; null if it controls nothing. */
+  hops: Record<GangId, Record<DistrictId, number> | null>;
+  /** Officials each gang holds in each district. */
+  officials: Record<GangId, Record<DistrictId, number>>;
+}
+
+export function makeContext(state: Pick<GameState, "assets" | "control" | "world" | "gangs">): DayContext {
+  const hops: DayContext["hops"] = {};
+  const officials: DayContext["officials"] = {};
+  for (const g of gangIds(state.gangs)) {
+    const src = controlledBy(state.control, g);
+    hops[g] = src.length ? hopsFrom(state.world, src) : null;
+    officials[g] = {};
+  }
+  for (const id of assetIds(state.assets)) {
+    const a = state.assets[id]!;
+    if (a.kind === "official" && a.holder)
+      officials[a.holder]![a.district] = (officials[a.holder]![a.district] ?? 0) + 1;
+  }
+  return { hops, officials };
+}
+
+/** Each committed member counts for this much strength in a district: official boost over distance multiplier. */
+export function strengthPerMember(ctx: DayContext, gang: GangId, district: DistrictId): number {
+  const h = ctx.hops[gang]?.[district];
+  const mult =
+    h === undefined || h === Infinity ? RULES.distanceMultiplier[3]! : RULES.distanceMultiplier[Math.min(h, 3)]!;
+  const boost = 1 + Math.min(RULES.officialBoostCap, RULES.officialBoost * (ctx.officials[gang]?.[district] ?? 0));
+  return boost / mult;
+}
+
+/** Strength needed to take a street asset: proportional to its points. */
+export function streetPrice(kind: "bribe" | "community", asset: Asset): number {
+  return ceilSafe((kind === "bribe" ? RULES.bribeRate : RULES.communityRate) * asset.points);
+}
+
+/** Fewest members that take a street asset from where this gang stands. */
+export function minCommit(ctx: DayContext, gang: GangId, kind: "bribe" | "community", asset: Asset): number {
+  return ceilSafe(streetPrice(kind, asset) / strengthPerMember(ctx, gang, asset.district));
+}
+
+/** What an attacker has to beat: base strength plus garrison, doubled for an HQ building. */
+export function defenceOf(asset: Asset): number {
+  return (asset.garrison + RULES.defenceBase * asset.points) * (asset.hq ? RULES.hqDefenceMultiplier : 1);
+}
+
+/** Members lost for a loss rate, rounded up, at least 1 when anyone is involved. */
+export function casualties(rate: number, members: number): number {
+  return members > 0 ? Math.min(members, Math.max(1, ceilSafe(rate * members))) : 0;
+}
+
+/** The distance multiplier alone (1 in your own districts, up to 4 far away). */
+export function distanceMultiplierFor(ctx: DayContext, gang: GangId, district: DistrictId): number {
+  const h = ctx.hops[gang]?.[district];
+  return h === undefined || h === Infinity ? RULES.distanceMultiplier[3]! : RULES.distanceMultiplier[Math.min(h, 3)]!;
+}
+
+/** Members and credits an action takes out of the pool the moment it is queued. */
+export function reservation(a: QueuedAction): { members: number; credits: number } {
+  switch (a.kind) {
+    case "withdraw":
+    case "reduce":
+      return { members: 0, credits: 0 };
+    case "hire":
+      return { members: 0, credits: a.members * RULES.hireCost };
+    default:
+      return { members: a.members, credits: 0 };
+  }
+}

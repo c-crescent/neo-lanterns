@@ -1,14 +1,42 @@
-import { useState } from "react";
-import { generateWorld } from "../core";
-import { CityMap } from "./map/CityMap";
+import { useMemo, useState } from "react";
+import { InvalidActionError, generateGame, step, type GameState } from "../core";
+import { CityMap, type Owner } from "./map/CityMap";
+import { DistrictPanel, GameOver, GangPick, StatusPanel, type Dispatch } from "./panels";
 
 const DEFAULT_SEED = "neo-lanterns";
 
 export function App() {
-  const [world, setWorld] = useState(() => generateWorld(DEFAULT_SEED));
+  const [game, setGame] = useState<GameState>(() => generateGame(DEFAULT_SEED));
   const [selected, setSelected] = useState<string | null>(null);
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [seedInput, setSeedInput] = useState(DEFAULT_SEED);
+  const [error, setError] = useState<string | null>(null);
+
+  const dispatch: Dispatch = (action) => {
+    try {
+      setGame(step(game, action)); // outside an updater, so a rejected order is caught here
+      setError(null);
+    } catch (e) {
+      if (!(e instanceof InvalidActionError)) throw e;
+      setError(e.message);
+    }
+  };
+
+  const owners = useMemo(() => {
+    const out: Record<string, Owner | undefined> = {};
+    for (const [d, g] of Object.entries(game.control)) {
+      if (g) out[d] = { color: game.gangs[g]!.color, name: game.gangs[g]!.name, hq: game.gangs[g]!.hq === d };
+    }
+    return out;
+  }, [game.control, game.gangs]);
+
+  const playing = game.status.kind === "playing";
+  const newGame = (seed: string) => {
+    setGame(generateGame(seed));
+    setSelected(null);
+    setError(null);
+    setNewGameOpen(false);
+  };
 
   return (
     <div className="shell">
@@ -24,9 +52,7 @@ export function App() {
                 className="dropdown"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  setSelected(null);
-                  setNewGameOpen(false);
-                  setWorld(generateWorld(seedInput));
+                  newGame(seedInput);
                 }}
               >
                 <label className="dim" htmlFor="seed">
@@ -39,20 +65,34 @@ export function App() {
               </form>
             )}
           </div>
+          <button className="primary" disabled={!playing} onClick={() => dispatch({ type: "end-turn" })}>
+            End day{playing ? ` ${game.day}` : ""}
+          </button>
+          {error && <span className="error">{error}</span>}
         </nav>
         <div className="status dim">
-          <span>Seed: {world.seed}</span>
-          <span>{Object.keys(world.districts).length} districts</span>
+          <span>Seed: {game.seed}</span>
+          <span>{Object.keys(game.world.districts).length} districts</span>
+          <span>{Object.keys(game.gangs).length} gangs</span>
         </div>
       </header>
 
       <main className="stage">
-        <aside className="column" aria-label="Left column" />
+        <aside className="column" aria-label="Your gang">
+          {playing && game.player && <StatusPanel game={game} dispatch={dispatch} />}
+        </aside>
         <div className="map-wrap">
-          <CityMap world={world} selected={selected} onSelect={setSelected} />
+          <CityMap world={game.world} owners={owners} selected={selected} onSelect={setSelected} />
         </div>
-        <aside className="column" aria-label="Right column" />
+        <aside className="column" aria-label="District">
+          {game.player && <DistrictPanel game={game} selected={selected} dispatch={dispatch} />}
+        </aside>
       </main>
+
+      {game.status.kind === "picking" && (
+        <GangPick game={game} onPick={(gang) => dispatch({ type: "choose-gang", gang })} />
+      )}
+      <GameOver game={game} onNew={() => newGame(Date.now().toString(36))} />
     </div>
   );
 }

@@ -263,3 +263,188 @@ button:disabled {
   fill: var(--nl-line);
   stroke-width: 3px;
 }
+
+.city-map .lbl.owner {
+  font-size: 14px;
+  stroke-width: 3px;
+}
+
+/* ---- columns: panels that scroll inside the map's height */
+.column {
+  overflow-y: auto;
+  max-height: var(--map-size);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+}
+.column h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nl-hi);
+  border-bottom: 1px solid var(--nl-edge);
+  padding-bottom: 4px;
+}
+.column small,
+.hint {
+  color: var(--nl-dim);
+  font-size: 13px;
+}
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+.stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  margin: 0;
+}
+.stats dt {
+  color: var(--nl-dim);
+}
+.stats dd {
+  margin: 0;
+  text-align: right;
+  color: var(--nl-hi);
+}
+.neg {
+  color: var(--nl-accent-hi) !important;
+}
+.row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.row input {
+  width: 64px;
+  padding: 4px 6px;
+}
+.row button,
+.queue button {
+  padding: 4px 10px;
+}
+.queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.queue li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.assets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.asset {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--nl-edge);
+}
+.asset-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.asset-name {
+  color: var(--nl-hi);
+}
+.asset-meta {
+  color: var(--nl-dim);
+  font-size: 13px;
+}
+.asset .row {
+  margin-top: 4px;
+}
+.log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.log .day {
+  color: var(--nl-dim);
+  margin-right: 6px;
+}
+.error {
+  color: var(--nl-accent-hi);
+  font-size: 13px;
+}
+.bar {
+  height: 6px;
+  background: var(--nl-edge);
+  margin: 2px 0 8px;
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  background: var(--nl-line);
+}
+.bar.done > i {
+  background: var(--nl-accent-hi);
+}
+
+/* ---- overlay: gang pick and game over */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: #000c;
+  padding: 16px;
+}
+.overlay > section {
+  background: var(--nl-ink);
+  border: 1px solid var(--nl-line);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--nl-accent) 40%, transparent);
+  padding: 24px;
+  max-width: 880px;
+  max-height: 100%;
+  overflow: auto;
+}
+.overlay h2 {
+  margin: 0 0 4px;
+  color: var(--nl-hi);
+  font-weight: 400;
+  letter-spacing: 0.2em;
+}
+.gangs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.gang-card {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-width: 2px;
+}
+.gang-card strong {
+  font-weight: 400;
+  font-size: 17px;
+}
+.gang-card:hover {
+  background: var(--nl-lift);
+}

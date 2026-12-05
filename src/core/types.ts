@@ -1,3 +1,5 @@
+import type { RngState } from "./rng/rng";
+
 export type DistrictId = string;
 
 export interface District {
@@ -28,4 +30,87 @@ export type DistrictTrait =
 export interface World {
   seed: string;
   districts: Record<DistrictId, District>;
+}
+
+// ---- The game on top of the world: gangs, assets, influence.
+
+export type GangId = string;
+export type AssetId = string;
+export type AssetKind = "building" | "official";
+
+/** One of the 20 to 30 buildings or 3 to 5 officials in a district. A district's assets always add up to 1,000 points. */
+export interface Asset {
+  id: AssetId;
+  district: DistrictId;
+  kind: AssetKind;
+  name: string;
+  points: number;
+  /** The gang that holds it, or null for the street. */
+  holder: GangId | null;
+  /** Members stationed on it (only while a gang holds it). */
+  garrison: number;
+  /** A gang's headquarters building (worth 200 points). */
+  hq: boolean;
+  /** Supplies a few recruits a day while held. */
+  recruiter: boolean;
+}
+
+export interface Gang {
+  id: GangId;
+  name: string;
+  /** Faction hue. Black / gold / red is reserved for the neutral UI. */
+  color: string;
+  /** 0..1: how readily the AI attacks. */
+  aggression: number;
+  /** 0.5 (poor, many members) to 1.5 (rich, few members). */
+  wealth: number;
+  /** Headquarters district. */
+  hq: DistrictId;
+  credits: number;
+  /** Members not stationed anywhere. */
+  free: number;
+  /** Fractional recruits carried over to the next day. */
+  carry: number;
+  /** Members hired today, free from tomorrow. */
+  pendingHire: number;
+  alive: boolean;
+  eliminatedOnDay: number | null;
+}
+
+/** What a gang can queue for the day. `members` is the strength committed (hire: members to buy). */
+export type QueuedAction =
+  | { kind: "bribe" | "community" | "attack" | "reinforce"; asset: AssetId; members: number }
+  /** Take members off a garrison (at least 1 stays); they rejoin the free pool at the start of the day. */
+  | { kind: "reduce"; asset: AssetId; members: number }
+  | { kind: "withdraw"; asset: AssetId }
+  | { kind: "hire"; members: number };
+
+export interface GameEvent {
+  day: number;
+  text: string;
+  gang?: GangId;
+}
+
+export type WinPath = "core" | "sweep" | "last-standing" | "day-limit";
+
+export type GameStatus =
+  | { kind: "picking" } // gangs are generated, the player has not chosen one yet
+  | { kind: "playing" }
+  | { kind: "over"; winner: GangId | null; path: WinPath | "player-eliminated" };
+
+export interface GameState {
+  seed: string;
+  world: World;
+  /** Current day, starting at 1. */
+  day: number;
+  assets: Record<AssetId, Asset>;
+  gangs: Record<GangId, Gang>;
+  /** The gang that controls each district, or null. */
+  control: Record<DistrictId, GangId | null>;
+  player: GangId | null;
+  /** The player's queued actions for today. Their members and credits are already reserved. */
+  queue: QueuedAction[];
+  rng: RngState;
+  log: GameEvent[];
+  status: GameStatus;
 }

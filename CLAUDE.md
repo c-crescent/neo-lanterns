@@ -6,7 +6,8 @@ Single-player cyberpunk gang-war simulation in the browser. Focus: territory con
 
 - `src/core`: all game rules. Pure TypeScript, no DOM, no I/O (enforced by `tsconfig.core.json`, which has no DOM types, and by ESLint rules).
 - `src/ui`: React UI. It only renders core state.
-- The core currently only generates the city (`generateWorld(seed, options)` -> `{ seed, districts }`). Game rules, saves and the simulation were removed to be rebuilt. Update the golden snapshot in the tests when generation changes on purpose.
+- The core generates the city (`generateWorld`) and runs the territory game on top of it: `generateGame(seed, options)` -> `GameState`, `step(state, action)` for the player (`choose-gang`, `queue`, `cancel`, `end-turn`), and `endDay` resolving one day (AI gangs plan inside it). Rules live in `src/core/game/` (`constants.ts` holds every tunable number; the design is in `docs/GDD.md`). Saves and the wider simulation were removed to be rebuilt. Update the golden snapshot in the tests when world generation changes on purpose.
+- Tests: `test/determinism.test.ts` (rng, world) and `test/game.test.ts` (game rules; pass the `idle` planner to `endDay` to isolate a scenario from the AI).
 
 ## Determinism rules (do not break)
 
