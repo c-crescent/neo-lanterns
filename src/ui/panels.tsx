@@ -26,6 +26,8 @@ export type Dispatch = (action: Parameters<typeof import("../core").step>[1]) =>
 
 const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString();
+/** Influence points of a district (1,000 in all) as a percentage. */
+const pct = (points: number) => `${n1((points / RULES.poolPoints) * 100)}%`;
 
 export function Dot({ color }: { color: string }) {
   return <span className="dot" style={{ background: color }} />;
@@ -193,8 +195,10 @@ function AssetRow({
     setAmount(null);
   };
   const mult = distanceMultiplierFor(ctx, me.id, asset.district);
-  const membersInput = (label: string) => (
+  const strengthTip = `Strength ${n1(value * spm)}${mult > 1 ? ` (×${n1(1 / mult)}, far from your turf)` : ""}`;
+  const membersInput = (label: string, title?: string) => (
     <input
+      title={title}
       type="number"
       min={1}
       value={value}
@@ -210,7 +214,7 @@ function AssetRow({
           {asset.hq && "★ "}
           {asset.name}
         </span>
-        <span>{asset.points}</span>
+        <span>{pct(asset.points)}</span>
       </div>
       <div className="asset-meta">
         {asset.kind === "official" ? "Official" : "Building"}
@@ -231,19 +235,18 @@ function AssetRow({
         <div className="row">
           {street && !official && (
             <>
-              {membersInput("Crew to send")}
-              <button onClick={() => go("community")}>Win over</button>
-              <small>at least {suggested}</small>
+              {membersInput("Crew to send", `At least ${suggested} needed`)}
+              <button title={`At least ${suggested} needed`} onClick={() => go("community")}>
+                Win over
+              </button>
             </>
           )}
           {rival && !official && (
             <>
-              {membersInput("Crew to send")}
-              <button onClick={() => go("attack")}>Attack</button>
-              <small>
-                strength {n1(value * spm)}
-                {mult > 1 ? ` (×${n1(1 / mult)} far)` : ""}
-              </small>
+              {membersInput("Crew to send", strengthTip)}
+              <button title={strengthTip} onClick={() => go("attack")}>
+                Attack
+              </button>
             </>
           )}
           {official && !mine && (
@@ -254,8 +257,10 @@ function AssetRow({
                 value={offerValue}
                 onChange={(e) => setOffer(Math.max(1, Math.floor(+e.target.value || 1)))}
                 aria-label="Credits to offer"
+                title={`At least ${n0(minOffer)} credits`}
               />
               <button
+                title={`At least ${n0(minOffer)} credits`}
                 onClick={() => {
                   dispatch({ type: "queue", action: { kind: "bribe", asset: asset.id, credits: offerValue } });
                   setOffer(null);
@@ -263,29 +268,26 @@ function AssetRow({
               >
                 {street ? "Pay off" : "Outbid"}
               </button>
-              <small>at least {n0(minOffer)} credits</small>
             </>
           )}
           {official && !mine && (
             <>
-              {membersInput("Crew for the coup")}
-              <button onClick={() => go("coup")}>Coup</button>
-              <small>
-                strength {n1(value * spm)}
-                {mult > 1 ? ` (×${n1(1 / mult)} far)` : ""}
-              </small>
+              {membersInput("Crew for the coup", strengthTip)}
+              <button title={strengthTip} onClick={() => go("coup")}>
+                Coup
+              </button>
             </>
           )}
           {rival && official && (
             <>
               <button
+                title={`${Math.round(chance * 100)}% chance. If it fails, the whole crew is lost.`}
                 onClick={() =>
                   dispatch({ type: "queue", action: { kind: "threaten", asset: asset.id, members: cost } })
                 }
               >
                 Lean on ({cost})
               </button>
-              <small>{Math.round(chance * 100)}% · whole crew lost if it fails</small>
             </>
           )}
           {mine && (
@@ -347,12 +349,25 @@ export function DistrictPanel({
                 "nobody's turf"
               )}
             </p>
-            <p className="asset-meta">
+            <ul className="share">
               {Object.keys(share)
                 .sort((a, b) => share[b]! - share[a]!)
-                .map((k) => `${k === "street" ? "Street" : game.gangs[k]!.name} ${share[k]}`)
-                .join(" · ")}
-            </p>
+                .map((k) => {
+                  const color = k === "street" ? "var(--nl-dim)" : game.gangs[k]!.color;
+                  return (
+                    <li key={k} style={{ color }}>
+                      <span className="share-name">
+                        <Dot color={color} />
+                        {k === "street" ? "Street" : game.gangs[k]!.name}
+                      </span>
+                      <span className="share-bar">
+                        <i style={{ width: `${(share[k]! / RULES.poolPoints) * 100}%`, background: color }} />
+                      </span>
+                      <span className="share-pts">{pct(share[k]!)}</span>
+                    </li>
+                  );
+                })}
+            </ul>
             <ul className="assets">
               {list.map((a) => (
                 <AssetRow key={a.id} game={game} ctx={ctx} asset={a} dispatch={dispatch} />

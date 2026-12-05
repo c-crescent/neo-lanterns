@@ -5,6 +5,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.4-alpha] - 2026-12-05
+
+### Changed
+
+- UI look: thicker borders and rounded corners (`--nl-border`, `--nl-radius`), brighter gold, Rajdhani bundled via `@fontsource/rajdhani`, capitalised buttons with a semi-transparent background, and End day moved to the far right of the header.
+- A district's influence is shown as a percentage, and the holders are listed as coloured rows with bars.
+- Order hints (strength, minimum offer, threat chance) are tooltips instead of text under the buttons.
+
 ## [0.2.3-alpha] - 2026-12-05
 
 ### Changed

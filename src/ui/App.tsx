@@ -65,9 +65,6 @@ export function App() {
               </form>
             )}
           </div>
-          <button className="primary" disabled={!playing} onClick={() => dispatch({ type: "end-turn" })}>
-            End day{playing ? ` ${game.day}` : ""}
-          </button>
           {error && <span className="error">{error}</span>}
         </nav>
         <div className="status dim">
@@ -75,6 +72,9 @@ export function App() {
           <span>{Object.keys(game.world.districts).length} districts</span>
           <span>{Object.keys(game.gangs).length} gangs</span>
         </div>
+        <button className="primary" disabled={!playing} onClick={() => dispatch({ type: "end-turn" })}>
+          End day{playing ? ` ${game.day}` : ""}
+        </button>
       </header>
 
       <main className="stage">

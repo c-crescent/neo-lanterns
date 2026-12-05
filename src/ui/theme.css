@@ -4,13 +4,15 @@
   --nl-bg: #030204;
   --nl-ink: #07060a; /* district surface at its edge, panels */
   --nl-lift: #150a0e; /* district surface at its centre */
-  --nl-line: #d9a441; /* gold: borders, traces, secondary text */
-  --nl-hi: #f3d27a; /* bright gold: labels, highlights */
+  --nl-line: #f2b632; /* gold: borders, traces, secondary text */
+  --nl-hi: #ffe08a; /* bright gold: labels, highlights */
   --nl-accent: #c8102e; /* red: seals, buttons, hover */
   --nl-accent-hi: #ff3b30;
   --nl-rust: #7a1d1d;
   --nl-dim: #b8985a;
   --nl-edge: #3a2a12;
+  --nl-border: 2px; /* box borders */
+  --nl-radius: 10px;
 }
 
 * {
@@ -21,11 +23,15 @@ body {
   background: var(--nl-bg);
   color: var(--nl-line);
   font:
-    15px/1.5 "Noto Serif CJK SC",
-    "Songti SC",
-    ui-serif,
-    Georgia,
-    serif;
+    500 16px/1.45 Rajdhani,
+    Bahnschrift,
+    "Segoe UI",
+    "Helvetica Neue",
+    Arial,
+    "Noto Sans CJK SC",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
 }
 
 .shell {
@@ -45,7 +51,7 @@ body {
   gap: 28px;
   padding: 0 20px;
   background: var(--nl-ink);
-  border-bottom: 1px solid var(--nl-line);
+  border-bottom: var(--nl-border) solid var(--nl-line);
   box-shadow: 0 1px 14px color-mix(in srgb, var(--nl-accent) 35%, transparent);
   position: relative;
   z-index: 2;
@@ -76,7 +82,8 @@ body {
   width: 240px;
   padding: 14px;
   background: var(--nl-ink);
-  border: 1px solid var(--nl-line);
+  border: var(--nl-border) solid var(--nl-line);
+  border-radius: var(--nl-radius);
   box-shadow: 0 8px 24px #000a;
 }
 .dropdown input {
@@ -118,7 +125,8 @@ body {
 .column {
   min-width: 0;
   background: var(--nl-ink);
-  border: 1px solid var(--nl-edge);
+  border: var(--nl-border) solid var(--nl-edge);
+  border-radius: var(--nl-radius);
 }
 
 @media (max-width: 1100px) {
@@ -166,17 +174,35 @@ button,
 input {
   background: var(--nl-ink);
   color: var(--nl-line);
-  border: 1px solid #5a4118;
+  border: var(--nl-border) solid #5a4118;
+  border-radius: 8px;
   padding: 8px 14px;
   font: inherit;
 }
 button {
   cursor: pointer;
 }
+button:not(.gang-card) {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--nl-line) 16%, transparent);
+  backdrop-filter: blur(2px);
+}
+button:not(.gang-card):not(:disabled):hover {
+  background: color-mix(in srgb, var(--nl-line) 30%, transparent);
+  border-color: var(--nl-line);
+  color: var(--nl-hi);
+}
 button.primary {
+  background: color-mix(in srgb, var(--nl-accent) 38%, transparent);
   border-color: var(--nl-accent-hi);
   color: var(--nl-hi);
   box-shadow: 0 0 12px color-mix(in srgb, var(--nl-accent) 40%, transparent);
+}
+button.primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--nl-accent) 60%, transparent);
+  border-color: var(--nl-accent-hi);
 }
 button:disabled {
   opacity: 0.4;
@@ -189,7 +215,8 @@ button:disabled {
   width: 100%;
   display: block;
   background: var(--nl-ink);
-  border: 1px solid var(--nl-edge);
+  border: var(--nl-border) solid var(--nl-edge);
+  border-radius: var(--nl-radius);
   user-select: none;
 }
 .city-map .sl {
@@ -390,7 +417,9 @@ button:disabled {
   font-size: 13px;
 }
 .bar {
-  height: 6px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
   background: var(--nl-edge);
   margin: 2px 0 8px;
 }
@@ -415,7 +444,8 @@ button:disabled {
 }
 .overlay > section {
   background: var(--nl-ink);
-  border: 1px solid var(--nl-line);
+  border: var(--nl-border) solid var(--nl-line);
+  border-radius: calc(var(--nl-radius) * 1.5);
   box-shadow: 0 0 40px color-mix(in srgb, var(--nl-accent) 40%, transparent);
   padding: 24px;
   max-width: 880px;
@@ -439,7 +469,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border-width: 2px;
+  border-width: 3px;
 }
 .gang-card strong {
   font-weight: 400;
@@ -447,4 +477,39 @@ button:disabled {
 }
 .gang-card:hover {
   background: var(--nl-lift);
+}
+
+/* ---- who holds how many points of the selected district */
+.share {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.share li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 6ch;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.share-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--nl-edge);
+  overflow: hidden;
+}
+.share-bar > i {
+  display: block;
+  height: 100%;
+}
+.share-pts {
+  text-align: right;
 }
