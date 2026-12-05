@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // No DOM types: core cannot touch window, localStorage, performance, etc.
+    "lib": ["ES2022"],
+    "types": [],
+    "outDir": "node_modules/.tsbuild/core",
+    "tsBuildInfoFile": "node_modules/.tsbuild/core.tsbuildinfo"
+  },
+  "include": ["src/core"]
+}

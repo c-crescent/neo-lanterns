@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM"],
+    "outDir": "node_modules/.tsbuild/ui",
+    "tsBuildInfoFile": "node_modules/.tsbuild/ui.tsbuildinfo"
+  },
+  "include": ["src/ui", "src/main.tsx", "test"],
+  "references": [{ "path": "./tsconfig.core.json" }]
+}
