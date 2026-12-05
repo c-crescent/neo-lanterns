@@ -2,6 +2,13 @@ import { useState } from "react";
 import {
   RULES,
   assetIds,
+  mercAvailable,
+  mercBribeOffer,
+  mercFloor,
+  mercStrength,
+  validate,
+  type Merc,
+  type MercOrder,
   controlledBy,
   coreDistrictId,
   defenceOf,
@@ -29,12 +36,67 @@ const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString();
 /** Influence points of a district (1,000 in all) as a percentage. */
 const pct = (points: number) => `${n1((points / RULES.poolPoints) * 100)}%`;
 
+/** A whole-number field with themed steppers (the browser's own spinner ignores the theme). */
+function NumberField({
+  value,
+  onChange,
+  step = 1,
+  label,
+  title,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  step?: number;
+  label: string;
+  title?: string;
+}) {
+  const set = (n: number) => onChange(Math.max(1, Math.floor(n || 1)));
+  return (
+    <span className="num" title={title}>
+      <input type="number" min={1} value={value} onChange={(e) => set(+e.target.value)} aria-label={label} />
+      <span className="num-steps">
+        <button type="button" tabIndex={-1} aria-label="More" onClick={() => set(value + step)}>
+          <svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
+            <path d="M1 5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button type="button" tabIndex={-1} aria-label="Less" onClick={() => set(value - step)}>
+          <svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
+            <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+      </span>
+    </span>
+  );
+}
+
 export function Dot({ color }: { color: string }) {
   return <span className="dot" style={{ background: color }} />;
 }
 
+const ORDER_LABEL: Record<MercOrder, string> = {
+  bribe: "Pay off",
+  coup: "Coup",
+  threaten: "Lean on",
+  attack: "Attack",
+  community: "Win over",
+};
+
+const STAT_INFO: [keyof Merc["stats"], string, string][] = [
+  ["pow", "POW", "Power: fights like 10 members per point in attacks, coups and community work."],
+  ["cha", "CHA", "Charisma: worth 4,000 credits per point as a bribe, and +4% per point on a threat."],
+  ["int", "INT", "Intelligence: +3% strength and a 3% cheaper bribe per point."],
+  ["tec", "TEC", "Technical: knocks 2 members per point out of a garrison before an assault."],
+  ["ste", "STE", "Stealth: fewer injuries on the job."],
+];
+
 function describe(s: GameState, q: QueuedAction): string {
   if (q.kind === "hire") return `Recruit ${q.members} members`;
+  if (q.kind === "bid") return `Bid ${n0(q.credits)} credits for ${s.mercs[q.merc]!.name}`;
+  if (q.kind === "deploy") {
+    const a = s.assets[q.asset]!;
+    return `${s.mercs[q.merc]!.name}: ${ORDER_LABEL[q.order].toLowerCase()} ${a.name}, ${s.world.districts[a.district]!.name}`;
+  }
   const a = s.assets[q.asset]!;
   const where = `${a.name}, ${s.world.districts[a.district]!.name}`;
   switch (q.kind) {
@@ -60,6 +122,7 @@ function describe(s: GameState, q: QueuedAction): string {
 /** Left column: your gang, how close you are to winning, recruiting, and today's queue. */
 export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dispatch }) {
   const [hire, setHire] = useState(10);
+  const [mercsOpen, setMercsOpen] = useState(false);
   const me = game.gangs[game.player!]!;
   const members =
     totalMembers(game.assets, me) +
@@ -72,6 +135,8 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
   const coreHeld = game.control[core] === me.id;
   const sweepHeld = held.length - (coreHeld ? 1 : 0);
   const net = income - salary;
+  const mine = Object.values(game.mercs).filter((m) => m.employer === me.id).length;
+  const bidsPlaced = game.queue.filter((q) => q.kind === "bid").length;
 
   return (
     <>
@@ -124,19 +189,25 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
       <section>
         <h2>Recruit</h2>
         <div className="row">
-          <input
-            type="number"
-            min={1}
-            value={hire}
-            onChange={(e) => setHire(Math.max(1, Math.floor(+e.target.value || 1)))}
-            aria-label="Members to recruit"
-          />
+          <NumberField value={hire} onChange={setHire} label="Members to recruit" />
           <button onClick={() => dispatch({ type: "queue", action: { kind: "hire", members: hire } })}>
             Recruit for {n0(hire * RULES.hireCost)}
           </button>
         </div>
         <small>Recruits join tomorrow.</small>
       </section>
+
+      <section>
+        <h2>Mercenaries</h2>
+        <div className="row">
+          <button onClick={() => setMercsOpen(true)}>Open</button>
+          <small>
+            {mine > 0 ? `${mine} working for you today` : "Hire guns by sealed bid"}
+            {bidsPlaced > 0 ? ` · ${bidsPlaced} bid${bidsPlaced > 1 ? "s" : ""} placed` : ""}
+          </small>
+        </div>
+      </section>
+      {mercsOpen && <MercPanel game={game} dispatch={dispatch} onClose={() => setMercsOpen(false)} />}
 
       <section>
         <h2>Today&apos;s moves ({game.queue.length})</h2>
@@ -154,6 +225,84 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
         )}
       </section>
     </>
+  );
+}
+
+/** Every merc: stats, who has them today, and a sealed bid for tomorrow. */
+function MercPanel({ game, dispatch, onClose }: { game: GameState; dispatch: Dispatch; onClose: () => void }) {
+  const [bids, setBids] = useState<Record<string, number>>({});
+  const me = game.player!;
+  return (
+    <div className="overlay" onClick={onClose}>
+      <section className="merc-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="merc-head">
+          <h2>Mercenaries</h2>
+          <button onClick={onClose}>Close</button>
+        </div>
+        <p className="hint">
+          Sealed bids: the highest takes a merc&apos;s services for tomorrow and pays it. Losing bids are refunded. Your
+          credits: {n0(game.gangs[me]!.credits)}.
+        </p>
+        <ul className="mercs">
+          {Object.keys(game.mercs)
+            .sort()
+            .map((id) => {
+              const m = game.mercs[id]!;
+              const floor = mercFloor(m.stats);
+              const bid = game.queue.some((q) => q.kind === "bid" && q.merc === id);
+              const open = mercAvailable(m, game.day + 1);
+              const employer = m.employer ? game.gangs[m.employer]! : null;
+              return (
+                <li key={id} className="merc">
+                  <div className="asset-head">
+                    <span className="asset-name">{m.name}</span>
+                    <span className="asset-meta">
+                      {employer ? (
+                        <>
+                          <Dot color={employer.color} />
+                          {m.employer === me ? "yours today" : `with ${employer.name} today`}
+                        </>
+                      ) : !mercAvailable(m, game.day) ? (
+                        `laid up until day ${m.injuredUntil}`
+                      ) : (
+                        "for hire"
+                      )}
+                    </span>
+                  </div>
+                  <div className="merc-stats">
+                    {STAT_INFO.map(([k, label, tip]) => (
+                      <span key={k} title={tip}>
+                        {label} <b>{m.stats[k]}</b>
+                      </span>
+                    ))}
+                  </div>
+                  {open && !bid && (
+                    <div className="row">
+                      <NumberField
+                        value={bids[id] ?? floor}
+                        onChange={(n) => setBids({ ...bids, [id]: n })}
+                        step={500}
+                        label={`Bid for ${m.name}`}
+                        title={`At least ${n0(floor)} credits. Highest sealed bid gets ${m.name} tomorrow; losing bids are refunded.`}
+                      />
+                      <button
+                        title={`At least ${n0(floor)} credits. Highest sealed bid gets ${m.name} tomorrow; losing bids are refunded.`}
+                        onClick={() =>
+                          dispatch({ type: "queue", action: { kind: "bid", merc: id, credits: bids[id] ?? floor } })
+                        }
+                      >
+                        Bid
+                      </button>
+                    </div>
+                  )}
+                  {bid && <div className="asset-meta">Bid placed</div>}
+                  {!open && <div className="asset-meta">Out for the next few days</div>}
+                </li>
+              );
+            })}
+        </ul>
+      </section>
+    </div>
   );
 }
 
@@ -190,6 +339,12 @@ function AssetRow({
   const cost = threatenCost(asset);
   const chance = threatenChance(game.assets, me.id, asset.district);
   const queued = game.queue.some((q) => "asset" in q && q.asset === asset.id);
+  const idleMercs = Object.keys(game.mercs)
+    .sort()
+    .map((k) => game.mercs[k]!)
+    .filter((m) => m.employer === me.id && !game.queue.some((q) => q.kind === "deploy" && q.merc === m.id));
+  const [mercPick, setMercPick] = useState<string | null>(null);
+  const merc = idleMercs.find((m) => m.id === mercPick) ?? idleMercs[0];
   const go = (k: "community" | "attack" | "coup" | "reinforce" | "reduce") => {
     dispatch({ type: "queue", action: { kind: k, asset: asset.id, members: value } });
     setAmount(null);
@@ -197,14 +352,7 @@ function AssetRow({
   const mult = distanceMultiplierFor(ctx, me.id, asset.district);
   const strengthTip = `Strength ${n1(value * spm)}${mult > 1 ? ` (×${n1(1 / mult)}, far from your turf)` : ""}`;
   const membersInput = (label: string, title?: string) => (
-    <input
-      title={title}
-      type="number"
-      min={1}
-      value={value}
-      onChange={(e) => setAmount(Math.max(1, Math.floor(+e.target.value || 1)))}
-      aria-label={label}
-    />
+    <NumberField value={value} onChange={setAmount} label={label} title={title} />
   );
 
   return (
@@ -251,12 +399,11 @@ function AssetRow({
           )}
           {official && !mine && (
             <>
-              <input
-                type="number"
-                min={minOffer}
+              <NumberField
                 value={offerValue}
-                onChange={(e) => setOffer(Math.max(1, Math.floor(+e.target.value || 1)))}
-                aria-label="Credits to offer"
+                onChange={setOffer}
+                step={100}
+                label="Credits to offer"
                 title={`At least ${n0(minOffer)} credits`}
               />
               <button
@@ -304,6 +451,36 @@ function AssetRow({
           )}
         </div>
       )}
+      {!queued && merc && !mine && (
+        <div className="row">
+          <select value={merc.id} onChange={(e) => setMercPick(e.target.value)} aria-label="Merc to send">
+            {idleMercs.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          {(["bribe", "coup", "threaten", "attack", "community"] as MercOrder[])
+            .filter(
+              (order) =>
+                validate(game, {
+                  type: "queue",
+                  action: { kind: "deploy", merc: merc.id, order, asset: asset.id },
+                }) === null,
+            )
+            .map((order) => (
+              <button
+                key={order}
+                title={`${merc.name} works alone: strength ${n1(mercStrength(merc.stats))}, offer ${n0(mercBribeOffer(merc.stats))} credits`}
+                onClick={() =>
+                  dispatch({ type: "queue", action: { kind: "deploy", merc: merc.id, order, asset: asset.id } })
+                }
+              >
+                {ORDER_LABEL[order]}
+              </button>
+            ))}
+        </div>
+      )}
       {queued && <div className="asset-meta">Move planned</div>}
     </li>
   );
@@ -320,6 +497,8 @@ export function DistrictPanel({
   dispatch: Dispatch;
 }) {
   const ctx = makeContext(game);
+  const [filter, setFilter] = useState("all");
+  const [sort, setSort] = useState<"value" | "gang">("value");
   const d = selected ? game.world.districts[selected] : null;
   const list = d
     ? assetIds(game.assets)
@@ -330,6 +509,15 @@ export function DistrictPanel({
   const ctrl = d ? game.control[d.id] : null;
   const share: Record<string, number> = {};
   for (const a of list) share[a.holder ?? "street"] = (share[a.holder ?? "street"] ?? 0) + a.points;
+  const holderName = (a: Asset) => (a.holder ? game.gangs[a.holder]!.name : "~"); // street sorts last
+  const active = filter === "all" || share[filter] !== undefined ? filter : "all";
+  const shown = list
+    .filter((a) => active === "all" || (a.holder ?? "street") === active)
+    .sort(
+      sort === "gang"
+        ? (a, b) => holderName(a).localeCompare(holderName(b)) || b.points - a.points || (a.id < b.id ? -1 : 1)
+        : (a, b) => b.points - a.points || (a.id < b.id ? -1 : 1),
+    );
 
   return (
     <>
@@ -368,19 +556,46 @@ export function DistrictPanel({
                   );
                 })}
             </ul>
+            <div className="row list-tools">
+              <select value={active} onChange={(e) => setFilter(e.target.value)} aria-label="Show influence of">
+                <option value="all">All influence</option>
+                {Object.keys(share)
+                  .sort((a, b) => share[b]! - share[a]!)
+                  .map((k) => (
+                    <option key={k} value={k}>
+                      {k === "street" ? "Street" : game.gangs[k]!.name}
+                    </option>
+                  ))}
+              </select>
+              <select value={sort} onChange={(e) => setSort(e.target.value as "value" | "gang")} aria-label="Sort by">
+                <option value="value">Biggest first</option>
+                <option value="gang">By gang</option>
+              </select>
+            </div>
             <ul className="assets">
-              {list.map((a) => (
+              {shown.map((a) => (
                 <AssetRow key={a.id} game={game} ctx={ctx} asset={a} dispatch={dispatch} />
               ))}
             </ul>
           </>
         )}
       </section>
-      <section>
-        <h2>Word on the street</h2>
+    </>
+  );
+}
+
+/** The event log, opened from the header menu. */
+export function LogPanel({ game, onClose }: { game: GameState; onClose: () => void }) {
+  return (
+    <div className="overlay" onClick={onClose}>
+      <section className="log-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="merc-head">
+          <h2>Word on the street</h2>
+          <button onClick={onClose}>Close</button>
+        </div>
         <ul className="log">
           {game.log
-            .slice(-14)
+            .slice()
             .reverse()
             .map((e, i) => (
               <li key={i}>
@@ -390,7 +605,7 @@ export function DistrictPanel({
             ))}
         </ul>
       </section>
-    </>
+    </div>
   );
 }
 

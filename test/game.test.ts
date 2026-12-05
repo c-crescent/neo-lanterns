@@ -7,6 +7,9 @@ import {
   generateGame,
   bribePrice,
   makeContext,
+  mercFloor,
+  mercInjuryChance,
+  mercStrength,
   minBribe,
   minCommit,
   pointsHeld,
@@ -137,6 +140,17 @@ describe("actions", () => {
     const q = step(s, { type: "queue", action: { kind: "hire", members: 5 } });
     expect(q.gangs.g0!.credits).toBe(credits - 5 * RULES.hireCost);
     expect(step(q, { type: "cancel", index: 0 }).gangs.g0!.credits).toBe(credits);
+  });
+
+  it("stacks recruit orders into one queue entry", () => {
+    const s = started();
+    const credits = s.gangs.g0!.credits;
+    let q = step(s, { type: "queue", action: { kind: "hire", members: 5 } });
+    q = step(q, { type: "queue", action: { kind: "hire", members: 7 } });
+    expect(q.queue).toEqual([{ kind: "hire", members: 12 }]);
+    expect(q.gangs.g0!.credits).toBe(credits - 12 * RULES.hireCost);
+    expect(step(q, { type: "cancel", index: 0 }).gangs.g0!.credits).toBe(credits);
+    expect(s.queue).toEqual([]); // input untouched
   });
 
   it("reserves members for a street takeover and refuses to overspend them", () => {
@@ -393,5 +407,143 @@ describe("a whole game", () => {
     expect(a.status.kind).toBe("over");
     expect(a.day).toBeLessThanOrEqual(RULES.dayLimit);
     expect(JSON.parse(JSON.stringify(a))).toEqual(a);
+  });
+});
+
+describe("mercenaries", () => {
+  /** A state where g0 has hired the merc for today, with the given stats. */
+  const hired = (seed: string, stats: Partial<GameState["mercs"][string]["stats"]> = {}) => {
+    const s = started(seed);
+    const m = s.mercs.m0!;
+    const next: GameState = {
+      ...s,
+      gangs: { ...s.gangs, g0: { ...s.gangs.g0!, free: 0, credits: 1e7 } },
+      mercs: { ...s.mercs, m0: { ...m, employer: "g0", stats: { ...m.stats, ...stats } } },
+    };
+    return next;
+  };
+
+  it("generates a seeded pool of 8 with valid stats and unique names", () => {
+    const s = generateGame("pool");
+    const ms = Object.values(s.mercs);
+    expect(ms).toHaveLength(RULES.mercCount);
+    for (const m of ms) {
+      expect(m.employer).toBeNull();
+      expect(m.stats.pow).toBeGreaterThanOrEqual(3);
+      for (const v of Object.values(m.stats)) {
+        expect(v).toBeGreaterThanOrEqual(2);
+        expect(v).toBeLessThanOrEqual(10);
+      }
+      expect(Math.max(...Object.values(m.stats))).toBeGreaterThanOrEqual(7);
+    }
+    const names = [...ms.map((m) => m.name), ...Object.values(s.assets).map((a) => a.name)];
+    expect(new Set(ms.map((m) => m.name)).size).toBe(ms.length);
+    expect(generateGame("pool").mercs).toEqual(s.mercs);
+    expect(names.length).toBeGreaterThan(0);
+  });
+
+  it("is worth dozens of members", () => {
+    for (const m of Object.values(generateGame("worth").mercs))
+      expect(mercStrength(m.stats)).toBeGreaterThanOrEqual(30);
+  });
+
+  it("takes bids above the floor, reserves the credits and refunds them on cancel", () => {
+    const s = started("bid");
+    const m = s.mercs.m0!;
+    const floor = mercFloor(m.stats);
+    const bid = (credits: number) => () => step(s, { type: "queue", action: { kind: "bid", merc: "m0", credits } });
+    expect(bid(floor - 1)).toThrow(InvalidActionError);
+    expect(bid(s.gangs.g0!.credits + 1)).toThrow(InvalidActionError);
+    const q = step(s, { type: "queue", action: { kind: "bid", merc: "m0", credits: floor } });
+    expect(q.gangs.g0!.credits).toBe(s.gangs.g0!.credits - floor);
+    expect(() => step(q, { type: "queue", action: { kind: "bid", merc: "m0", credits: floor + 1 } })).toThrow(
+      InvalidActionError,
+    );
+    expect(step(q, { type: "cancel", index: 0 }).gangs.g0!.credits).toBe(s.gangs.g0!.credits);
+  });
+
+  it("gives the merc to the highest bidder, who pays; losers are refunded", () => {
+    let s: GameState = started("auction");
+    const floor = mercFloor(s.mercs.m0!.stats);
+    s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits: 1e7 }, g1: { ...s.gangs.g1!, credits: 1e7 } } };
+    const rival: Planner = (_st, g) => (g.id === "g1" ? [{ kind: "bid", merc: "m0", credits: floor + 500 }] : []);
+    const q = step(s, { type: "queue", action: { kind: "bid", merc: "m0", credits: floor } });
+    const day = endDay(q, rival);
+    expect(day.mercs.m0!.employer).toBe("g1");
+    const base = endDay(s, idle); // the same day with no bids at all
+    expect(day.gangs.g0!.credits).toBeCloseTo(base.gangs.g0!.credits, 2); // refunded in full
+    expect(day.gangs.g1!.credits).toBeCloseTo(base.gangs.g1!.credits - (floor + 500), 2); // winner pays its bid
+  });
+
+  it("leaves a tied auction unsold and refunds both", () => {
+    let s: GameState = started("tie");
+    const floor = mercFloor(s.mercs.m0!.stats);
+    s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits: 1e7 }, g1: { ...s.gangs.g1!, credits: 1e7 } } };
+    const rival: Planner = (_st, g) => (g.id === "g1" ? [{ kind: "bid", merc: "m0", credits: floor }] : []);
+    const day = endDay(step(s, { type: "queue", action: { kind: "bid", merc: "m0", credits: floor } }), rival);
+    expect(day.mercs.m0!.employer).toBeNull();
+  });
+
+  it("works for one day: the contract ends at the day's resolution", () => {
+    const s = hired("oneday");
+    const day = endDay(s, idle);
+    expect(day.mercs.m0!.employer).toBeNull();
+  });
+
+  it("only sends a merc its gang has hired, once", () => {
+    const s = started("deploy");
+    const target = Object.values(s.assets).find((a) => a.kind === "official" && a.holder === null)!;
+    const send = (st: GameState) => () =>
+      step(st, { type: "queue", action: { kind: "deploy", merc: "m0", order: "coup", asset: target.id } });
+    expect(send(s)).toThrow(InvalidActionError); // not hired
+    const h = hired("deploy");
+    const q = send(h)();
+    expect(() =>
+      step(q, { type: "queue", action: { kind: "deploy", merc: "m0", order: "coup", asset: target.id } }),
+    ).toThrow(InvalidActionError);
+  });
+
+  it("topples a rival official alone, spending no members, and leaves no garrison", () => {
+    const h = hired("coup-merc", { pow: 10, int: 10, ste: 10 });
+    const target = Object.values(h.assets).find((a) => a.kind === "official" && a.holder && a.holder !== "g0")!;
+    const q = step(h, { type: "queue", action: { kind: "deploy", merc: "m0", order: "coup", asset: target.id } });
+    expect(q.gangs.g0!.free).toBe(0);
+    const day = endDay(q, idle);
+    expect(day.assets[target.id]!.holder).toBe("g0");
+    expect(day.assets[target.id]!.name).not.toBe(target.name);
+    expect(day.mercs.m0!.injuredUntil).toBe(1); // STE 10 and a win: never hurt
+  });
+
+  it("bribes with CHA instead of credits", () => {
+    const h = hired("bribe-merc", { cha: 10, int: 10 });
+    const target = Object.values(h.assets).find((a) => a.kind === "official" && a.holder === null && a.points < 100)!;
+    const q = step(h, { type: "queue", action: { kind: "deploy", merc: "m0", order: "bribe", asset: target.id } });
+    expect(q.gangs.g0!.credits).toBe(h.gangs.g0!.credits); // nothing reserved
+    const day = endDay(q, idle);
+    expect(day.assets[target.id]!.holder).toBe("g0");
+  });
+
+  it("refuses a bribe the merc's charm cannot cover", () => {
+    const h = hired("weak-bribe", { cha: 1, int: 1 });
+    const target = Object.values(h.assets).find((a) => a.kind === "official" && a.holder === null)!;
+    expect(() =>
+      step(h, { type: "queue", action: { kind: "deploy", merc: "m0", order: "bribe", asset: target.id } }),
+    ).toThrow(InvalidActionError);
+  });
+
+  it("lowers injury odds with STE and makes failure riskier than success", () => {
+    const a = { pow: 5, cha: 5, int: 5, tec: 5, ste: 1 };
+    const b = { ...a, ste: 10 };
+    expect(mercInjuryChance(a, false)).toBeGreaterThan(mercInjuryChance(a, true));
+    expect(mercInjuryChance(b, false)).toBeLessThan(mercInjuryChance(a, false));
+    expect(mercInjuryChance(b, true)).toBe(0);
+  });
+
+  it("keeps an injured merc off the market for a few days", () => {
+    const s = started("hurt");
+    const hurt: GameState = { ...s, mercs: { ...s.mercs, m0: { ...s.mercs.m0!, injuredUntil: s.day + 4 } } };
+    expect(() =>
+      step(hurt, { type: "queue", action: { kind: "bid", merc: "m0", credits: mercFloor(s.mercs.m0!.stats) } }),
+    ).toThrow(InvalidActionError);
   });
 });

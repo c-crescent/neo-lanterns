@@ -59,6 +59,33 @@ export interface Asset {
   loyalty: number;
 }
 
+export type MercId = string;
+export interface MercStats {
+  /** Power: strength in attacks, coups and community work. */
+  pow: number;
+  /** Charisma: the offer of a bribe, and the odds of a threat. */
+  cha: number;
+  /** Intelligence: reads weak points; strength bonus, cheaper bribes. */
+  int: number;
+  /** Technical: sabotages a target's garrison before an assault. */
+  tec: number;
+  /** Stealth: fewer injuries. */
+  ste: number;
+}
+
+/** A mercenary: hired for one day at a time by sealed bid, never recruited. */
+export interface Merc {
+  id: MercId;
+  name: string;
+  stats: MercStats;
+  /** The gang that won the bid and has the merc on the current day; null while on the market. */
+  employer: GangId | null;
+  /** First day the merc can work again (1 = never hurt). */
+  injuredUntil: number;
+}
+
+export type MercOrder = "community" | "attack" | "coup" | "threaten" | "bribe";
+
 export interface Gang {
   id: GangId;
   name: string;
@@ -86,6 +113,10 @@ export type QueuedAction =
   | { kind: "community" | "attack" | "coup" | "threaten" | "reinforce"; asset: AssetId; members: number }
   /** Officials only: `credits` is the offer. The highest offer wins; a held official needs more than its loyalty. */
   | { kind: "bribe"; asset: AssetId; credits: number }
+  /** Sealed bid for a merc's service tomorrow. The credits are reserved; the highest bid wins, the rest are refunded. */
+  | { kind: "bid"; merc: MercId; credits: number }
+  /** Send a hired merc, alone, on one order (no members or credits needed). */
+  | { kind: "deploy"; merc: MercId; order: MercOrder; asset: AssetId }
   /** Take members off a garrison (at least 1 stays); they rejoin the free pool at the start of the day. */
   | { kind: "reduce"; asset: AssetId; members: number }
   | { kind: "withdraw"; asset: AssetId }
@@ -110,6 +141,7 @@ export interface GameState {
   /** Current day, starting at 1. */
   day: number;
   assets: Record<AssetId, Asset>;
+  mercs: Record<MercId, Merc>;
   gangs: Record<GangId, Gang>;
   /** The gang that controls each district, or null. */
   control: Record<DistrictId, GangId | null>;

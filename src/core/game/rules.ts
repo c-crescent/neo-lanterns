@@ -1,4 +1,4 @@
-import type { Asset, DistrictId, GameState, Gang, GangId, QueuedAction, World } from "../types";
+import type { Asset, DistrictId, GameState, Gang, GangId, Merc, MercStats, QueuedAction, World } from "../types";
 import { RULES, TRAIT_INCOME, TRAIT_RECRUIT } from "./constants";
 
 /** Math.ceil that ignores float noise like 6.000000000000001. */
@@ -194,6 +194,36 @@ export function distanceMultiplierFor(ctx: DayContext, gang: GangId, district: D
   return h === undefined || h === Infinity ? RULES.distanceMultiplier[3]! : RULES.distanceMultiplier[Math.min(h, 3)]!;
 }
 
+// ---- mercenaries
+
+/** A merc's strength in an attack, coup or community job: POW, with a little extra from INT. Distance does not matter. */
+export const mercStrength = (st: MercStats): number =>
+  RULES.mercStrengthPerPow * st.pow * (1 + RULES.mercIntBonus * st.int);
+
+/** What a merc's charm is worth as a bribe offer. */
+export const mercBribeOffer = (st: MercStats): number => st.cha * RULES.mercBribePerCha;
+
+/** A bribe's price as seen by a merc: INT finds the cheap way in. */
+export const mercBribeNeed = (need: number, st: MercStats): number =>
+  ceilSafe(need * (1 - RULES.mercIntBonus * st.int));
+
+/** Lowest bid for a merc. */
+export const mercFloor = (st: MercStats): number =>
+  st.pow * RULES.mercFloorPow + (st.cha + st.int + st.tec + st.ste) * RULES.mercFloorOther;
+
+/** Can the merc work on this day? */
+export const mercAvailable = (m: Merc, day: number): boolean => m.injuredUntil <= day;
+
+export const mercInjuryChance = (st: MercStats, success: boolean): number =>
+  Math.max(
+    0,
+    success
+      ? RULES.mercInjuryWin - RULES.mercInjuryWinSte * st.ste
+      : RULES.mercInjuryFail - RULES.mercInjuryFailSte * st.ste,
+  );
+
+export const mercIds = (mercs: Record<string, Merc>) => Object.keys(mercs).sort();
+
 /** Members and credits an action takes out of the pool the moment it is queued. */
 export function reservation(a: QueuedAction): { members: number; credits: number } {
   switch (a.kind) {
@@ -203,7 +233,10 @@ export function reservation(a: QueuedAction): { members: number; credits: number
     case "hire":
       return { members: 0, credits: a.members * RULES.hireCost };
     case "bribe":
+    case "bid":
       return { members: 0, credits: a.credits };
+    case "deploy":
+      return { members: 0, credits: 0 };
     default:
       return { members: a.members, credits: 0 };
   }

@@ -52,6 +52,27 @@ export const RULES = {
   distanceMultiplier: [1, 1.33, 2, 4],
   officialBoost: 0.1,
   officialBoostCap: 0.5,
+  // mercenaries
+  mercCount: 8,
+  /** Strength per POW point: a POW 8 merc fights like 80 members. */
+  mercStrengthPerPow: 10,
+  /** Per INT point: +3% strength, and a 3% cheaper bribe. */
+  mercIntBonus: 0.03,
+  /** Credits a merc's CHA is worth as a bribe offer, per point. */
+  mercBribePerCha: 4000,
+  /** Per CHA point: added chance for a threat. */
+  mercThreatenPerCha: 0.04,
+  /** Members of a garrison knocked out per TEC point before an assault. */
+  mercTecKill: 2,
+  /** Injury chance: base minus a STE discount, for a failed and for a successful task. */
+  mercInjuryFail: 0.6,
+  mercInjuryFailSte: 0.05,
+  mercInjuryWin: 0.2,
+  mercInjuryWinSte: 0.02,
+  mercInjuryDays: 3,
+  /** Lowest bid: per POW point, and per point of every other stat. */
+  mercFloorPow: 1500,
+  mercFloorOther: 250,
   // combat
   defenceBase: 0.04,
   hqDefenceMultiplier: 2,

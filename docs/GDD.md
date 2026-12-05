@@ -91,6 +91,21 @@ Every official has a random name at game start ("Mayor Kessa Vance"; no two shar
 
 Buildings keep community (street) and attack (rival-held).
 
+### Mercenaries
+
+Eight **mercs** exist per game (seeded names and stats). They cannot be recruited, only **hired with credits**, and each is worth dozens of members.
+
+- **Stats (2 to 10, POW at least 3):** each merc is strong in one stat (7 to 10) and middling in the rest.
+  - **POW:** fights like **10 members per point** (a POW 8 merc is 80 members) in attacks, coups and community work. Distance and official boosts do not apply.
+  - **CHA:** worth **4,000 credits per point** as a bribe offer, and **+4% per point** to a threat's chance (still capped at 90%).
+  - **INT:** **+3% strength** and a **3% cheaper bribe** per point.
+  - **TEC:** before an assault, knocks **2 members per point** out of the target's garrison (they are lost).
+  - **STE:** fewer injuries.
+- **Hiring:** sealed bids. Each day you may bid on any merc who will be fit tomorrow (including one working today). The bid must be at least the merc's **floor** (`1,500 × POW + 250 × (CHA + INT + TEC + STE)` credits) and is reserved when queued. The **highest bid wins** the merc's service for the next day and pays it; **losing bids are refunded**; equal top bids sell to nobody.
+- **Working:** a hired merc does **one job alone** on that day: community, attack, coup, threaten or bribe. No members or credits are needed, even for a bribe (the merc's CHA is the offer). The merc never garrisons: a won asset starts with an empty garrison. At the end of the day the contract ends and the merc is back on the market.
+- **Injury:** after a job a merc may be hurt, more likely when it failed (60% on a failure, 20% on a win, minus 5% / 2% per STE point). An injured merc is out for **3 days** and is never lost for good.
+- **AI:** AI gangs bid on the strongest merc when they have spare credits (bolder the more aggressive they are) and send the merc on the most valuable job it can win.
+
 ### Combat
 
 Every asset a gang holds has a defence (base strength plus garrison), and an attack is a strength contest against it. All attacks on one asset are pooled and resolved together **(default)**:

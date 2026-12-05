@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { InvalidActionError, generateGame, step, type GameState } from "../core";
 import { CityMap, type Owner } from "./map/CityMap";
-import { DistrictPanel, GameOver, GangPick, StatusPanel, type Dispatch } from "./panels";
+import { DistrictPanel, GameOver, GangPick, LogPanel, StatusPanel, type Dispatch } from "./panels";
 
 const DEFAULT_SEED = "neo-lanterns";
 
@@ -9,6 +9,7 @@ export function App() {
   const [game, setGame] = useState<GameState>(() => generateGame(DEFAULT_SEED));
   const [selected, setSelected] = useState<string | null>(null);
   const [newGameOpen, setNewGameOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const [seedInput, setSeedInput] = useState(DEFAULT_SEED);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +66,29 @@ export function App() {
               </form>
             )}
           </div>
+          <button
+            className="icon-btn"
+            disabled={!game.player}
+            onClick={() => setLogOpen(true)}
+            aria-label="Word on the street"
+            title="Word on the street"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 5h13v14H6a2 2 0 0 1-2-2z" />
+              <path d="M17 9h3v8a2 2 0 0 1-2 2" />
+              <path d="M8 9h5M8 13h5" />
+            </svg>
+          </button>
           {error && <span className="error">{error}</span>}
         </nav>
         <div className="status dim">
@@ -88,6 +112,8 @@ export function App() {
           {game.player && <DistrictPanel game={game} selected={selected} dispatch={dispatch} />}
         </aside>
       </main>
+
+      {logOpen && <LogPanel game={game} onClose={() => setLogOpen(false)} />}
 
       {game.status.kind === "picking" && (
         <GangPick game={game} onPick={(gang) => dispatch({ type: "choose-gang", gang })} />

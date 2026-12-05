@@ -5,6 +5,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0-alpha] - 2026-12-05
+
+### Changed
+
+- Recruit orders stack into one queue entry.
+- The merc bids live in their own scrollable panel (opened from the left column); Today's moves and the district's asset list scroll, and the asset list has a filter (by holder) and a sort (biggest first, by gang).
+- The event log moved to a header icon that opens it as a panel.
+- Number fields have themed steppers instead of the browser spinner.
+
+### Added
+
+- Mercenaries: a seeded pool of 8 (`GameState.mercs`) with POW / CHA / INT / TEC / STE. Hired by sealed bid for the next day only (highest bid wins and pays, losers refunded, floor price from stats); a hired merc does one job alone (community, attack, coup, threaten, or a bribe paid by its CHA), may be injured for 3 days, and is never recruited. New actions `bid` and `deploy`; a Mercenaries panel in the UI. AI gangs bid and send mercs too. All tunables are `merc*` in `constants.ts`.
+
 ## [0.2.4-alpha] - 2026-12-05
 
 ### Changed

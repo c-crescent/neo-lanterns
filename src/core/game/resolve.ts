@@ -1,6 +1,6 @@
 import { clone } from "../clone";
 import { Rng } from "../rng/rng";
-import type { AssetId, GameState, GangId, QueuedAction } from "../types";
+import type { AssetId, GameState, GangId, Merc, MercId, QueuedAction } from "../types";
 import { planGang } from "./ai";
 import { RULES } from "./constants";
 import { personName } from "./names";
@@ -24,6 +24,13 @@ import {
   salaryFor,
   strengthPerMember,
   communityPrice,
+  mercBribeNeed,
+  mercBribeOffer,
+  mercFloor,
+  mercAvailable,
+  mercIds,
+  mercInjuryChance,
+  mercStrength,
   threatenChance,
   minBribe,
   totalMembers,
@@ -35,6 +42,8 @@ interface Queued {
   action: QueuedAction;
   /** For attacks: who held the asset when the day began. */
   target: GangId | null;
+  /** Set when a hired merc does this job alone: it replaces the members or credits of the order. */
+  merc?: Merc;
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
@@ -54,6 +63,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const aiRng = rng.fork("ai");
   const threatRng = rng.fork("threaten");
   const coupRng = rng.fork("coup");
+  const mercRng = rng.fork("mercs");
   const ctx = makeContext(s); // start-of-day distances and officials: the cost shown when queuing is the cost paid
   const say = (text: string, gang?: GangId) => s.log.push({ day: s.day, text, ...(gang ? { gang } : {}) });
   const name = (g: GangId) => s.gangs[g]!.name;
@@ -63,6 +73,9 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   // ---- 1. everyone queues; reserved members and credits come out of the pools now
   const alive = gangIds(s.gangs).filter((g) => s.gangs[g]!.alive);
   const queued: Queued[] = [];
+  const bids: { gang: GangId; merc: MercId; credits: number }[] = [];
+  const sent = new Set<MercId>(); // mercs working today
+  const won = new Set<MercId>(); // ...and the ones whose job succeeded
   const holderAtStart = (a: AssetId) => s.assets[a]?.holder ?? null;
   for (const g of alive) {
     let plan: QueuedAction[];
@@ -76,8 +89,20 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         s.gangs[g]!.credits -= r.credits;
       }
     }
-    for (const action of plan)
-      queued.push({ gang: g, action, target: "asset" in action ? holderAtStart(action.asset) : null });
+    for (const action of plan) {
+      if (action.kind === "bid") {
+        bids.push({ gang: g, merc: action.merc, credits: action.credits });
+      } else if (action.kind === "deploy") {
+        const m = s.mercs[action.merc];
+        if (!m || m.employer !== g || sent.has(m.id)) continue;
+        sent.add(m.id);
+        const job: QueuedAction =
+          action.order === "bribe"
+            ? { kind: "bribe", asset: action.asset, credits: 0 }
+            : { kind: action.order, asset: action.asset, members: 0 };
+        queued.push({ gang: g, action: job, target: holderAtStart(action.asset), merc: m });
+      } else queued.push({ gang: g, action, target: "asset" in action ? holderAtStart(action.asset) : null });
+    }
   }
   s.queue = [];
   const order = orderRng.shuffle(alive);
@@ -133,10 +158,12 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const bribeQs = byAsset(["bribe"]);
   for (const id of Object.keys(bribeQs).sort()) {
     const asset = s.assets[id]!;
-    const need = minBribe(ctx, asset);
-    const offer = (q: Queued) => (q.action as { credits: number }).credits;
+    const base = minBribe(ctx, asset);
+    const needOf = (q: Queued) => (q.merc ? mercBribeNeed(base, q.merc.stats) : base);
+    const offer = (q: Queued) => (q.merc ? mercBribeOffer(q.merc.stats) : (q.action as { credits: number }).credits);
     const qs = bribeQs[id]!.filter((q) => {
-      const ok = asset.holder !== q.gang && (asset.holder === null || s.gangs[asset.holder]!.alive) && offer(q) >= need;
+      const ok =
+        asset.holder !== q.gang && (asset.holder === null || s.gangs[asset.holder]!.alive) && offer(q) >= needOf(q);
       if (!ok) refundCredits(q);
       return ok;
     });
@@ -155,6 +182,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     dropHolder(asset);
     asset.holder = w.gang;
     asset.loyalty = top;
+    if (w.merc) won.add(w.merc.id);
     say(
       from
         ? `${name(w.gang)} outbid ${name(from)} for ${asset.name} in ${districtOf(id)}.`
@@ -173,8 +201,10 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       continue;
     }
     const price = communityPrice(asset);
-    const power = qs.map(
-      (q) => (q.action as { members: number }).members * strengthPerMember(ctx, q.gang, asset.district),
+    const power = qs.map((q) =>
+      q.merc
+        ? mercStrength(q.merc.stats)
+        : (q.action as { members: number }).members * strengthPerMember(ctx, q.gang, asset.district),
     );
     const max = Math.max(...power);
     const winners = qs.filter((_, i) => power[i] === max);
@@ -184,6 +214,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       if (max + 1e-9 >= price) {
         asset.holder = q.gang;
         asset.garrison = m;
+        if (q.merc) won.add(q.merc.id);
       } else refund(q, m);
       continue;
     }
@@ -201,6 +232,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       if (winner && max + 1e-9 >= price) {
         asset.holder = q.gang;
         asset.garrison = left;
+        if (q.merc) won.add(q.merc.id);
       } else refund(q, left);
     });
     if (unique && max + 1e-9 >= price)
@@ -221,9 +253,13 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         refund(q);
         continue;
       }
-      const chance = threatenChance(s.assets, q.gang, asset.district);
+      const chance = Math.min(
+        RULES.threatenMaxChance,
+        threatenChance(s.assets, q.gang, asset.district) + (q.merc ? q.merc.stats.cha * RULES.mercThreatenPerCha : 0),
+      );
       if (threatRng.next() < chance) {
         refund(q);
+        if (q.merc) won.add(q.merc.id);
         dropHolder(asset);
         say(`${name(q.gang)} frightened ${asset.name} in ${districtOf(id)} out of ${name(holder)}'s pocket.`, q.gang);
       } else
@@ -248,9 +284,16 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     if (!qs.length) continue;
     const coup = asset.kind === "official";
     const verb = coup ? "coup against" : "attack on";
+    // Technical mercs sabotage the garrison before the fight; the members knocked out are gone.
+    const sabotage = qs.reduce((n, q) => n + (q.merc ? q.merc.stats.tec * RULES.mercTecKill : 0), 0);
+    if (sabotage > 0) asset.garrison = Math.max(0, asset.garrison - sabotage);
     const D = defenceOf(asset);
     const members = qs.map((q) => (q.action as { members: number }).members);
-    const A = qs.reduce((sum, q, i) => sum + members[i]! * strengthPerMember(ctx, q.gang, asset.district), 0);
+    const A = qs.reduce(
+      (sum, q, i) =>
+        sum + (q.merc ? mercStrength(q.merc.stats) : members[i]! * strengthPerMember(ctx, q.gang, asset.district)),
+      0,
+    );
     const r = A + D > 0 ? A / (A + D) : 0.5;
     const attackerRate = Math.max(RULES.attackerLossFloor, RULES.attackerLossCeil * (1 - r));
     const defenderRate = Math.max(RULES.defenderLossFloor, RULES.defenderLossCeil * r);
@@ -268,6 +311,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       if (defender) s.gangs[defender]!.free += defenderLeft;
       asset.holder = qs[0]!.gang;
       asset.garrison = survivors[0]!;
+      if (qs[0]!.merc) won.add(qs[0]!.merc.id);
       if (coup) {
         const old = asset.name;
         const person = personName(coupRng, new Set([old.slice((asset.title ?? "").length + 1)]));
@@ -281,6 +325,34 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       asset.holder = null;
       asset.garrison = 0;
       say(`${where} was fought over by ${qs.length} gangs and fell to the street.`);
+    }
+  }
+
+  // ---- 4b. mercs: injuries, then the day's contracts end and sealed bids decide tomorrow's
+  for (const id of mercIds(s.mercs)) {
+    const m = s.mercs[id]!;
+    if (sent.has(id)) {
+      const ok = won.has(id);
+      if (mercRng.next() < mercInjuryChance(m.stats, ok)) {
+        m.injuredUntil = s.day + 1 + RULES.mercInjuryDays;
+        say(`${m.name} was hurt on the job and is laid up until day ${m.injuredUntil}.`, m.employer ?? undefined);
+      }
+    }
+    m.employer = null;
+  }
+  for (const id of mercIds(s.mercs)) {
+    const m = s.mercs[id]!;
+    const valid = bids.filter(
+      (b) => b.merc === id && s.gangs[b.gang]!.alive && b.credits >= mercFloor(m.stats) && mercAvailable(m, s.day + 1),
+    );
+    for (const b of bids) if (b.merc === id && !valid.includes(b)) s.gangs[b.gang]!.credits += b.credits;
+    if (!valid.length) continue;
+    const top = Math.max(...valid.map((b) => b.credits));
+    const best = valid.filter((b) => b.credits === top);
+    for (const b of valid) if (!(best.length === 1 && best[0] === b)) s.gangs[b.gang]!.credits += b.credits;
+    if (best.length === 1) {
+      m.employer = best[0]!.gang;
+      say(`${name(m.employer)} signed ${m.name} for tomorrow.`, m.employer);
     }
   }
 
@@ -337,6 +409,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     gang.pendingHire = 0;
     for (const id of assetIds(s.assets))
       if (s.assets[id]!.holder === g) Object.assign(s.assets[id]!, { holder: null, garrison: 0 });
+    for (const id of mercIds(s.mercs)) if (s.mercs[id]!.employer === g) s.mercs[id]!.employer = null;
     say(`${gang.name} is finished: it controls no district.`, g);
   }
   s.control = computeControl(s.control, s.assets, s.gangs, s.world);

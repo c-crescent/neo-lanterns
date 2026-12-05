@@ -19,6 +19,7 @@
   box-sizing: border-box;
 }
 body {
+  color-scheme: dark;
   margin: 0;
   background: var(--nl-bg);
   color: var(--nl-line);
@@ -512,4 +513,149 @@ button:disabled {
 }
 .share-pts {
   text-align: right;
+}
+
+/* ---- mercenaries */
+.mercs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.merc {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--nl-edge);
+}
+.merc-stats {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--nl-dim);
+  margin: 2px 0 4px;
+}
+.merc-stats b {
+  color: var(--nl-hi);
+}
+select {
+  background: color-mix(in srgb, var(--nl-line) 10%, transparent);
+  color: var(--nl-line);
+  border: var(--nl-border) solid #5a4118;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+/* ---- merc panel (overlay) and scrolling lists */
+.overlay > .merc-panel {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.merc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.merc-panel .mercs {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+.queue {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+/* ---- asset list: filter and sort bar, scrolling list */
+.list-tools {
+  margin: 6px 0;
+}
+.list-tools select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.assets {
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+/* ---- event log panel (overlay) */
+.overlay > .log-panel {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.log-panel .log {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 65vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+/* ---- square icon button in the header */
+.icon-btn {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  line-height: 0;
+}
+
+/* ---- number field: themed steppers, no native spinner */
+.num {
+  display: inline-flex;
+  align-items: stretch;
+  border: var(--nl-border) solid #5a4118;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--nl-line) 6%, transparent);
+  overflow: hidden;
+}
+.num:focus-within {
+  border-color: var(--nl-line);
+}
+.num input,
+.row .num input {
+  width: 72px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  text-align: right;
+  outline: none;
+}
+.num input::-webkit-inner-spin-button,
+.num input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.num-steps {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid #5a4118;
+}
+.num-steps button,
+.row .num-steps button {
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--nl-line);
+  line-height: 0;
+}
+.num-steps button + button {
+  border-top: 1px solid #5a4118;
+}
+.num-steps button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--nl-line) 30%, transparent);
+  color: var(--nl-hi);
 }

@@ -2,7 +2,17 @@ import { clone } from "../clone";
 import type { GameState, GangId, QueuedAction } from "../types";
 import { RULES } from "./constants";
 import { endDay } from "./resolve";
-import { makeContext, minBribe, minCommit, reservation, threatenCost } from "./rules";
+import {
+  makeContext,
+  mercAvailable,
+  mercBribeNeed,
+  mercBribeOffer,
+  mercFloor,
+  minBribe,
+  minCommit,
+  reservation,
+  threatenCost,
+} from "./rules";
 
 /** What the player can do. Everything else (AI gangs, resolution) happens inside `end-turn`. */
 export type Action =
@@ -32,6 +42,16 @@ export function validate(s: GameState, act: Action): string | null {
     if (!Number.isInteger(q.members) || q.members < 1) return "Hire at least 1 member";
     return me.credits >= q.members * RULES.hireCost ? null : "Not enough credits";
   }
+  if (q.kind === "bid") {
+    const m = s.mercs[q.merc];
+    if (!m) return "No such merc";
+    if (s.queue.some((x) => x.kind === "bid" && x.merc === q.merc)) return "Already bid on that merc";
+    if (!mercAvailable(m, s.day + 1)) return `${m.name} is laid up until day ${m.injuredUntil}`;
+    if (!Number.isInteger(q.credits) || q.credits < 1) return "Bid at least 1 credit";
+    if (q.credits < mercFloor(m.stats)) return `${m.name} will not work for less than ${mercFloor(m.stats)} credits`;
+    return q.credits <= me.credits ? null : "Not enough credits";
+  }
+  if (q.kind === "deploy") return validateDeploy(s, me.id, q);
   const asset = s.assets[q.asset];
   if (!asset) return "No such asset";
   if (s.queue.some((x) => x.kind === q.kind && "asset" in x && x.asset === q.asset)) return "Already queued";
@@ -78,6 +98,36 @@ export function validate(s: GameState, act: Action): string | null {
   }
 }
 
+/** Why a merc cannot be sent on this order, or null. The merc works alone: no members or credits are needed. */
+function validateDeploy(s: GameState, me: GangId, q: Extract<QueuedAction, { kind: "deploy" }>): string | null {
+  const m = s.mercs[q.merc];
+  if (!m) return "No such merc";
+  if (m.employer !== me) return "That merc does not work for you today";
+  if (s.queue.some((x) => x.kind === "deploy" && (x.merc === q.merc || x.asset === q.asset)))
+    return "That merc, or that target, already has a job today";
+  const asset = s.assets[q.asset];
+  if (!asset) return "No such asset";
+  const holderAlive = asset.holder === null || s.gangs[asset.holder]!.alive;
+  if (!holderAlive) return "That gang is gone";
+  if (asset.holder === me) return "You already hold that";
+  const official = asset.kind === "official";
+  switch (q.order) {
+    case "community":
+      return !official && asset.holder === null ? null : "Community works on street buildings";
+    case "attack":
+      return !official && asset.holder !== null ? null : "Attack a rival's building";
+    case "coup":
+      return official ? null : "A coup targets officials";
+    case "threaten":
+      return official && asset.holder !== null ? null : "Threaten an official a rival holds";
+    case "bribe": {
+      if (!official) return "Bribe works on officials";
+      const need = mercBribeNeed(minBribe(makeContext(s), asset), m.stats);
+      return mercBribeOffer(m.stats) >= need ? null : `${m.name} cannot charm that one (needs ${need} credits' worth)`;
+    }
+  }
+}
+
 /** Pure: returns the new state and leaves `prev` alone. Throws InvalidActionError for an illegal action. */
 export function step(prev: GameState, act: Action): GameState {
   const err = validate(prev, act);
@@ -95,7 +145,10 @@ export function step(prev: GameState, act: Action): GameState {
       const r = reservation(act.action);
       me.free -= r.members;
       me.credits -= r.credits;
-      s.queue.push(act.action);
+      // Recruits stack: one entry with the total, so one cancel undoes them all.
+      const open = act.action.kind === "hire" ? s.queue.find((x) => x.kind === "hire") : undefined;
+      if (open && open.kind === "hire" && act.action.kind === "hire") open.members += act.action.members;
+      else s.queue.push(act.action);
       break;
     }
     case "cancel": {

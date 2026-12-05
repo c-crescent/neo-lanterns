@@ -8,6 +8,14 @@ import {
   defenceOf,
   distanceMultiplierFor,
   bribePrice,
+  communityPrice,
+  mercAvailable,
+  mercBribeNeed,
+  mercBribeOffer,
+  mercFloor,
+  mercIds,
+  mercStrength,
+  minBribe,
   minCommit,
   pointsHeld,
   salaryFor,
@@ -27,9 +35,25 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const all = assetIds(s.assets).map((id) => s.assets[id]!);
   let free = g.free;
 
-  // hire
   const reserve = salaryFor(totalMembers(s.assets, g)) * RULES.aiHireReserveDays + 6000;
-  let spare = g.credits - reserve; // credits above the cushion: for hiring, then bribes
+  let spare = g.credits - reserve; // credits above the cushion: for a merc, then hiring, then bribes
+
+  // bid on the strongest merc it can afford, more boldly the more aggressive it is
+  if (spare > 0 && rng.next() < 0.5 + g.aggression * 0.4) {
+    const pick = mercIds(s.mercs)
+      .map((id) => s.mercs[id]!)
+      .filter((m) => mercAvailable(m, s.day + 1))
+      .sort((a, b) => mercStrength(b.stats) - mercStrength(a.stats) || (a.id < b.id ? -1 : 1))[0];
+    if (pick) {
+      const bid = Math.round(mercFloor(pick.stats) * (1 + 0.6 * rng.next() * (0.5 + g.aggression)));
+      if (bid <= spare) {
+        out.push({ kind: "bid", merc: pick.id, credits: bid });
+        spare -= bid;
+      }
+    }
+  }
+
+  // hire
   if (spare > 0 && free < 25) {
     const n = Math.min(25, Math.floor(spare / RULES.hireCost));
     if (n > 0) {
@@ -38,6 +62,40 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     }
   }
 
+  // mercs: send today's hire on the most valuable job it can pull off, then bid for tomorrow
+  const mercJobs = (): QueuedAction[] => {
+    const jobs: QueuedAction[] = [];
+    for (const id of mercIds(s.mercs)) {
+      const m = s.mercs[id]!;
+      if (m.employer !== g.id) continue;
+      const power = mercStrength(m.stats);
+      let best: { value: number; act: QueuedAction } | null = null;
+      for (const a of all) {
+        if (a.holder === g.id || (a.holder !== null && !s.gangs[a.holder]!.alive)) continue;
+        const take = (value: number, act: QueuedAction) => {
+          if (!best || value > best.value) best = { value, act };
+        };
+        const taken = jobs.some((j) => j.kind === "deploy" && j.asset === a.id);
+        if (taken) continue;
+        if (a.kind === "official") {
+          if (mercBribeOffer(m.stats) >= mercBribeNeed(minBribe(ctx, a), m.stats))
+            take(a.points * 1.2, { kind: "deploy", merc: id, order: "bribe", asset: a.id });
+          const tec = m.stats.tec * RULES.mercTecKill;
+          if (power > defenceOf({ ...a, garrison: Math.max(0, a.garrison - tec) }) * 1.15)
+            take(a.points, { kind: "deploy", merc: id, order: "coup", asset: a.id });
+        } else if (a.holder === null && power > communityPrice(a) * 1.1) {
+          take(a.points * 0.9, { kind: "deploy", merc: id, order: "community", asset: a.id });
+        } else if (a.holder !== null) {
+          const tec = m.stats.tec * RULES.mercTecKill;
+          if (power > defenceOf({ ...a, garrison: Math.max(0, a.garrison - tec) }) * 1.15)
+            take(a.points * 1.3, { kind: "deploy", merc: id, order: "attack", asset: a.id });
+        }
+      }
+      if (best) jobs.push((best as { act: QueuedAction }).act);
+    }
+    return jobs;
+  };
+  out.push(...mercJobs());
   // reinforce big assets (and the HQ) up to a posture; cautious gangs fortify more
   const posture = 0.04 + (1 - g.aggression) * 0.05;
   const mine = all.filter((a) => a.holder === g.id).sort((x, y) => y.points - x.points || (x.id < y.id ? -1 : 1));
