@@ -3,14 +3,14 @@ import { InvalidActionError, generateGame, step, type GameState } from "../core"
 import { CityMap, type Owner } from "./map/CityMap";
 import { DistrictPanel, GameOver, GangPick, LogPanel, StatusPanel, type Dispatch } from "./panels";
 
-const DEFAULT_SEED = "neo-lanterns";
+const randomSeed = () => Date.now().toString(36);
 
 export function App() {
-  const [game, setGame] = useState<GameState>(() => generateGame(DEFAULT_SEED));
+  const [game, setGame] = useState<GameState>(() => generateGame(randomSeed()));
   const [selected, setSelected] = useState<string | null>(null);
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
-  const [seedInput, setSeedInput] = useState(DEFAULT_SEED);
+  const [seedInput, setSeedInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const dispatch: Dispatch = (action) => {
@@ -44,28 +44,6 @@ export function App() {
       <header className="header">
         <h1 className="title">NEO LANTERNS</h1>
         <nav className="menu" aria-label="Game menu">
-          <div className="menu-item">
-            <button aria-expanded={newGameOpen} onClick={() => setNewGameOpen((o) => !o)}>
-              New game ▾
-            </button>
-            {newGameOpen && (
-              <form
-                className="dropdown"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  newGame(seedInput);
-                }}
-              >
-                <label className="dim" htmlFor="seed">
-                  Seed
-                </label>
-                <input id="seed" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} autoFocus />
-                <button className="primary" type="submit">
-                  Generate
-                </button>
-              </form>
-            )}
-          </div>
           <button
             className="icon-btn"
             disabled={!game.player}
@@ -89,14 +67,51 @@ export function App() {
               <path d="M8 9h5M8 13h5" />
             </svg>
           </button>
+          <div className="menu-item">
+            <button
+              className="icon-btn"
+              aria-expanded={newGameOpen}
+              onClick={() => setNewGameOpen((o) => !o)}
+              aria-label="Settings"
+              title="Settings"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
+              </svg>
+            </button>
+            {newGameOpen && (
+              <form
+                className="dropdown"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  newGame(seedInput.trim() || randomSeed());
+                }}
+              >
+                <div className="dim">Current seed: {game.seed}</div>
+                <label className="dim" htmlFor="seed">
+                  Seed
+                </label>
+                <input id="seed" placeholder="random" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} autoFocus />
+                <button className="primary" type="submit">
+                  New game
+                </button>
+              </form>
+            )}
+          </div>
           {error && <span className="error">{error}</span>}
         </nav>
-        <div className="status dim">
-          <span>Seed: {game.seed}</span>
-          <span>{Object.keys(game.world.districts).length} districts</span>
-          <span>{Object.keys(game.gangs).length} gangs</span>
-        </div>
-        <button className="primary" disabled={!playing} onClick={() => dispatch({ type: "end-turn" })}>
+        <button className="primary end-day" disabled={!playing} onClick={() => dispatch({ type: "end-turn" })}>
           End day{playing ? ` ${game.day}` : ""}
         </button>
       </header>
@@ -118,7 +133,7 @@ export function App() {
       {game.status.kind === "picking" && (
         <GangPick game={game} onPick={(gang) => dispatch({ type: "choose-gang", gang })} />
       )}
-      <GameOver game={game} onNew={() => newGame(Date.now().toString(36))} />
+      <GameOver game={game} onNew={() => newGame(randomSeed())} />
     </div>
   );
 }

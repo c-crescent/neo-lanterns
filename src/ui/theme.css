@@ -90,16 +90,8 @@ body {
 .dropdown input {
   width: 100%;
 }
-.status {
+.end-day {
   margin-left: auto;
-  display: flex;
-  gap: 20px;
-  white-space: nowrap;
-}
-.status span + span::before {
-  content: "·";
-  margin-right: 20px;
-  color: var(--nl-edge);
 }
 .dim {
   color: var(--nl-dim);
@@ -130,12 +122,6 @@ body {
   border-radius: var(--nl-radius);
 }
 
-@media (max-width: 1100px) {
-  .status span:nth-child(2) {
-    display: none;
-  }
-}
-
 @media (max-width: 900px) {
   .shell {
     height: auto;
@@ -145,10 +131,6 @@ body {
     flex-wrap: wrap;
     padding: 10px 16px;
     gap: 12px;
-  }
-  .status {
-    margin-left: 0;
-    width: 100%;
   }
   .stage {
     display: flex;

@@ -203,7 +203,7 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
       <section>
         <h2>Mercenaries</h2>
         <div className="row">
-          <button onClick={() => setMercsOpen(true)}>Open</button>
+          <button onClick={() => setMercsOpen(true)}>Hire</button>
           <small>
             {mine > 0 ? `${mine} working for you today` : "Hire guns by sealed bid"}
             {bidsPlaced > 0 ? ` · ${bidsPlaced} bid${bidsPlaced > 1 ? "s" : ""} placed` : ""}

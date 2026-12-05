@@ -5,6 +5,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.3-alpha] - 2026-12-06
+
+### Changed
+
+- The header no longer shows the district and gang count. The seed and the new game button moved into a cog menu next to the log button.
+- The mercenaries panel button now reads "Hire" instead of "Open".
+- A fresh page load now starts from a random seed instead of the fixed `neo-lanterns`. Leaving the seed field blank in the cog menu also picks a random one.
+
 ## [0.3.2-alpha] - 2026-12-05
 
 ### Changed
