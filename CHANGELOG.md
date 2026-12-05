@@ -5,6 +5,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.2-alpha] - 2026-12-05
+
+### Changed
+
+- The asset list's filter and sort now persist when you switch district. The filter lists every gang (also those with no influence there), and eliminated gangs are crossed out and disabled.
+- The influence ranking lists every gang, including 0%, with eliminated gangs struck through and listed last.
+- Win paths: the core path is now the core plus 5 other districts (6 in all), and the sweep path is 11 districts outside the core. They were 40% and 65% of the map. See `coreOthers` and `sweepDistricts` in `constants.ts`.
+
 ## [0.3.1-alpha] - 2026-12-05
 
 ### Changed

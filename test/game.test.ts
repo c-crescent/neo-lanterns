@@ -365,7 +365,8 @@ describe("a day", () => {
   });
 
   it("scales win thresholds with the district count", () => {
-    expect(winThresholds(20)).toEqual({ core: 8, sweep: 13 });
+    expect(winThresholds(20)).toEqual({ core: 6, sweep: 11 }); // the core plus 5, or 11 outside it
+    expect(winThresholds(4)).toEqual({ core: 4, sweep: 3 }); // capped on a tiny map
   });
 });
 

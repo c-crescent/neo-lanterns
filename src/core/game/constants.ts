@@ -83,8 +83,10 @@ export const RULES = {
   streetLossFloor: 0.02,
   streetLossCeil: 0.25,
   // winning
-  coreFraction: 0.4,
-  sweepFraction: 0.65,
+  /** Core path: the core plus this many other districts. */
+  coreOthers: 5,
+  /** Sweep path: this many districts outside the core. */
+  sweepDistricts: 11,
   dayLimit: 200,
   // AI
   aiHireReserveDays: 4,

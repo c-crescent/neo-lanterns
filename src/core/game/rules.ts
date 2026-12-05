@@ -104,11 +104,15 @@ export function recruitsFor(state: Pick<GameState, "assets" | "control" | "world
   return r;
 }
 
-/** Win thresholds scale with the number of districts: [core path, sweep path]. */
+/**
+ * Win thresholds: `core` is the districts to hold in all, the core included (the core plus 5 others);
+ * `sweep` is the districts to hold outside the core. Both are capped on tiny maps.
+ */
 export function winThresholds(districtCount: number): { core: number; sweep: number } {
+  const others = Math.max(0, districtCount - 1);
   return {
-    core: ceilSafe(RULES.coreFraction * districtCount),
-    sweep: ceilSafe(RULES.sweepFraction * (districtCount - 1)),
+    core: 1 + Math.min(RULES.coreOthers, others),
+    sweep: Math.min(RULES.sweepDistricts, others),
   };
 }
 

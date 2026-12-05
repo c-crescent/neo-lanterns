@@ -70,6 +70,9 @@ function NumberField({
   );
 }
 
+/** Crosses a name out (native <option>s cannot be styled, so combining strokes do it). */
+const strike = (text: string) => [...text].map((c) => (c === " " ? c : `${c}\u0336`)).join("");
+
 export function Dot({ color }: { color: string }) {
   return <span className="dot" style={{ background: color }} />;
 }
@@ -172,7 +175,7 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
       <section>
         <h2>Hold on the city</h2>
         <small>
-          Take the core and {need.core} districts ({held.length}
+          Take the core and {need.core - 1} more districts ({held.length}
           {coreHeld ? "" : ", core not held"})
         </small>
         <div className={`bar${coreHeld && held.length >= need.core ? " done" : ""}`}>
@@ -510,7 +513,14 @@ export function DistrictPanel({
   const share: Record<string, number> = {};
   for (const a of list) share[a.holder ?? "street"] = (share[a.holder ?? "street"] ?? 0) + a.points;
   const holderName = (a: Asset) => (a.holder ? game.gangs[a.holder]!.name : "~"); // street sorts last
-  const active = filter === "all" || share[filter] !== undefined ? filter : "all";
+  // The filter outlives district changes. It only falls back to "all" if the chosen gang is gone.
+  const active = filter !== "all" && filter !== "street" && !game.gangs[filter]?.alive ? "all" : filter;
+  const gangOptions = Object.keys(game.gangs).sort(
+    (a, b) =>
+      Number(game.gangs[b]!.alive) - Number(game.gangs[a]!.alive) ||
+      (share[b] ?? 0) - (share[a] ?? 0) ||
+      (a < b ? -1 : 1),
+  );
   const shown = list
     .filter((a) => active === "all" || (a.holder ?? "street") === active)
     .sort(
@@ -538,20 +548,27 @@ export function DistrictPanel({
               )}
             </p>
             <ul className="share">
-              {Object.keys(share)
-                .sort((a, b) => share[b]! - share[a]!)
+              {["street", ...Object.keys(game.gangs)]
+                .sort(
+                  (a, b) =>
+                    Number(a !== "street" && !game.gangs[a]!.alive) - Number(b !== "street" && !game.gangs[b]!.alive) ||
+                    (share[b] ?? 0) - (share[a] ?? 0) ||
+                    (a < b ? -1 : 1),
+                )
                 .map((k) => {
-                  const color = k === "street" ? "var(--nl-dim)" : game.gangs[k]!.color;
+                  const gang = k === "street" ? null : game.gangs[k]!;
+                  const color = gang ? gang.color : "var(--nl-dim)";
+                  const points = share[k] ?? 0;
                   return (
-                    <li key={k} style={{ color }}>
+                    <li key={k} className={gang && !gang.alive ? "out" : undefined} style={{ color }}>
                       <span className="share-name">
                         <Dot color={color} />
-                        {k === "street" ? "Street" : game.gangs[k]!.name}
+                        {gang ? gang.name : "Street"}
                       </span>
                       <span className="share-bar">
-                        <i style={{ width: `${(share[k]! / RULES.poolPoints) * 100}%`, background: color }} />
+                        <i style={{ width: `${(points / RULES.poolPoints) * 100}%`, background: color }} />
                       </span>
-                      <span className="share-pts">{pct(share[k]!)}</span>
+                      <span className="share-pts">{pct(points)}</span>
                     </li>
                   );
                 })}
@@ -559,19 +576,22 @@ export function DistrictPanel({
             <div className="row list-tools">
               <select value={active} onChange={(e) => setFilter(e.target.value)} aria-label="Show influence of">
                 <option value="all">All influence</option>
-                {Object.keys(share)
-                  .sort((a, b) => share[b]! - share[a]!)
-                  .map((k) => (
-                    <option key={k} value={k}>
-                      {k === "street" ? "Street" : game.gangs[k]!.name}
+                <option value="street">Street</option>
+                {gangOptions.map((k) => {
+                  const g = game.gangs[k]!;
+                  return (
+                    <option key={k} value={k} disabled={!g.alive}>
+                      {g.alive ? g.name : `${strike(g.name)} (finished)`}
                     </option>
-                  ))}
+                  );
+                })}
               </select>
               <select value={sort} onChange={(e) => setSort(e.target.value as "value" | "gang")} aria-label="Sort by">
                 <option value="value">Biggest first</option>
                 <option value="gang">By gang</option>
               </select>
             </div>
+            {shown.length === 0 && <p className="hint">Nothing held here.</p>}
             <ul className="assets">
               {shown.map((a) => (
                 <AssetRow key={a.id} game={game} ctx={ctx} asset={a} dispatch={dispatch} />
@@ -616,7 +636,8 @@ export function GangPick({ game, onPick }: { game: GameState; onPick: (id: strin
         <h2>CHOOSE YOUR GANG</h2>
         <p className="hint">
           Rich crews start with few hands, poor crews with many. Take the core and{" "}
-          {winThresholds(Object.keys(game.world.districts).length).core} districts, or sweep everything around it.
+          {winThresholds(Object.keys(game.world.districts).length).core - 1} more districts, or sweep{" "}
+          {winThresholds(Object.keys(game.world.districts).length).sweep} outside it.
         </p>
         <div className="gangs">
           {Object.keys(game.gangs)

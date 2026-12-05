@@ -142,10 +142,10 @@ There are **no passive takeovers** in this version: assets change hands only thr
 
 A gang wins by either:
 
-- **Core path:** control the core AND at least **40%** of all districts (8 of 20), or
-- **Sweep path:** control at least **65%** of the non-core districts (13 of 19), core not needed.
+- **Core path:** control the core AND **5 other districts** (6 in all) **(default)**, or
+- **Sweep path:** control **11 districts outside the core** **(default)**, core not needed.
 
-Thresholds are computed from the district count. Rivals can win too, which is a loss for the player. A gang is **eliminated** when it **controls no district** (checked at the end of each day); if that is the player, the player loses. Elimination is permanent. The gang's remaining assets revert to the street and its members disband **(default)**. **Last gang standing wins:** if only one gang is left, it wins. **Day limit (for testing): 200 days.** If nobody has won by then, the gang controlling the most districts wins, then the one holding the most points **(default tie-break)**. If several gangs meet a win condition on the same day, the one controlling more districts wins, then the one holding more points.
+The thresholds are fixed numbers, capped on tiny maps. Rivals can win too, which is a loss for the player. A gang is **eliminated** when it **controls no district** (checked at the end of each day); if that is the player, the player loses. Elimination is permanent. The gang's remaining assets revert to the street and its members disband **(default)**. **Last gang standing wins:** if only one gang is left, it wins. **Day limit (for testing): 200 days.** If nobody has won by then, the gang controlling the most districts wins, then the one holding the most points **(default tie-break)**. If several gangs meet a win condition on the same day, the one controlling more districts wins, then the one holding more points.
 
 ### The core
 

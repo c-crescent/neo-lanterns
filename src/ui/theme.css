@@ -675,3 +675,11 @@ select {
     max-height: 55vh;
   }
 }
+
+/* ---- eliminated gangs in the influence ranking */
+.share li.out {
+  opacity: 0.55;
+}
+.share li.out .share-name {
+  text-decoration: line-through;
+}
