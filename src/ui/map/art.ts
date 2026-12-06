@@ -27,12 +27,18 @@ export const TRAIT_LABEL: Record<DistrictTrait, { zh: string; en: string }> = {
 };
 
 const GANG_GLYPHS: Record<string, string> = {
-  "Halcyon Dynamics": "晴",
-  "The Gutter Saints": "圣",
-  "Order of the Lattice": "格",
-  "Null Choir": "空",
-  "Tidewater Syndicate": "潮",
-  "Jade Ledger": "玉",
+  "14N": "四",
+  "Golden Dragons": "金",
+  "242": "二",
+  "Tiandihui Society": "天",
+  Zhujiajiao: "朱",
+  "K.I.A": "亡",
+  "Shanghai Collective": "沪",
+  Qingbang: "青",
+  Snakehead: "蛇",
+  "Thuan Thien Boyz": "顺",
+  "Lotus Flowers": "莲",
+  "Four Seas Gang": "海",
 };
 const GLYPH_POOL = "龙虎狼鹰蛇鬼影刃火雷霜铁";
 

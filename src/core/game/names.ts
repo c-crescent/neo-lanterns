@@ -3,12 +3,18 @@ import type { DistrictTrait } from "../types";
 // Original name tables for gangs, buildings and officials.
 // Colours avoid the neutral UI's black / gold / red.
 export const GANG_TEMPLATES = [
-  { name: "Halcyon Dynamics", color: "#3ad6ff" },
-  { name: "The Gutter Saints", color: "#ff3ad0" },
-  { name: "Order of the Lattice", color: "#c6ff3a" },
-  { name: "Null Choir", color: "#b26bff" },
-  { name: "Tidewater Syndicate", color: "#4a7bff" },
-  { name: "Jade Ledger", color: "#3affb4" },
+  { name: "14N", color: "#3ad6ff" },
+  { name: "Golden Dragons", color: "#ff3ad0" },
+  { name: "242", color: "#c6ff3a" },
+  { name: "Tiandihui Society", color: "#b26bff" },
+  { name: "Zhujiajiao", color: "#4a7bff" },
+  { name: "K.I.A", color: "#3affb4" },
+  { name: "Shanghai Collective", color: "#ff7ab8" }, // pink
+  { name: "Qingbang", color: "#7a6bff" }, // indigo
+  { name: "Snakehead", color: "#5cff7a" }, // light green
+  { name: "Thuan Thien Boyz", color: "#8fd8ff" }, // sky
+  { name: "Lotus Flowers", color: "#d9a8ff" }, // lavender
+  { name: "Four Seas Gang", color: "#7affd9" }, // aqua
 ] as const;
 
 export interface BuildingType {
@@ -149,14 +155,11 @@ export const OFFICIAL_TITLES = [
 
 /** Corporations whose CEOs sit in the core (seven are drawn per game). */
 export const CORPORATIONS = [
-  "Arasaka Row",
-  "Helix Meridian",
-  "Kestrel Biotech",
-  "Orbital Freight",
-  "Vantablack Media",
+  "OpChem",
+  "Yokohama Helix",
+  "Kairo Prosthetics",
+  "Kestrel",
+  "Vantablack",
   "Sunrise Arms",
-  "Cobalt Logistics",
-  "Paragon Energy",
-  "Mirage Finance",
-  "Zenith Robotics",
+  "Wu Aerospace",
 ];

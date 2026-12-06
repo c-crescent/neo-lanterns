@@ -5,6 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.5-alpha] - 2026-12-06
+
+### Changed
+
+- Gang and corporation names replaced with new ones. The gang list has 12 entries with 12 hues, and each gang has its own map seal character.
+
 ## [0.3.4-alpha] - 2026-12-06
 
 ### Changed
