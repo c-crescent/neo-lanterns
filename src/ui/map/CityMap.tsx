@@ -147,7 +147,12 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, o
   const c = 6; // seal corner chamfer
   const label = TRAIT_LABEL[d.traits[0]!.trait];
   return (
-    <g className={`cell${selected ? " sel" : ""}`} data-id={d.id} data-trait={d.traits.map((t) => t.trait).join(" ")} onClick={() => onSelect(d.id)}>
+    <g
+      className={`cell${selected ? " sel" : ""}`}
+      data-id={d.id}
+      data-trait={d.traits.map((t) => t.trait).join(" ")}
+      onClick={() => onSelect(d.id)}
+    >
       <polygon points={points} fill={`url(#cm-g-${d.id})`} />
       <polygon points={points} fill="url(#cm-scan)" />
       <g clipPath={`url(#cm-c-${d.id})`}>
@@ -210,7 +215,7 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, o
             strokeWidth="1.5"
             d={`M${f1(cx - h + c)} ${f1(cy - h)}H${f1(cx + h)}V${f1(cy + h - c)}L${f1(cx + h - c)} ${f1(cy + h)}H${f1(cx - h)}V${f1(cy - h + c)}Z`}
           />
-          <text x={f1(cx)} y={f1(cy)} fontSize="20" textAnchor="middle" dominantBaseline="central" fill={owner.color}>
+          <text x={f1(cx)} y={f1(cy)} fontSize="22" textAnchor="middle" dominantBaseline="central" fill={owner.color}>
             {gangGlyph(owner.name)}
           </text>
         </g>

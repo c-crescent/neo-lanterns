@@ -24,7 +24,7 @@ body {
   background: var(--nl-bg);
   color: var(--nl-line);
   font:
-    500 16px/1.45 Rajdhani,
+    500 18px/1.45 Rajdhani,
     Bahnschrift,
     "Segoe UI",
     "Helvetica Neue",
@@ -40,7 +40,7 @@ body {
   flex-direction: column;
   height: 100vh;
   --header-h: 60px;
-  --col-min: 200px;
+  --col-min: 240px;
   --gap: 16px;
 }
 
@@ -60,7 +60,7 @@ body {
 .title {
   font-weight: 400;
   letter-spacing: 0.25em;
-  font-size: 20px;
+  font-size: 24px;
   margin: 0;
   color: var(--nl-hi);
   white-space: nowrap;
@@ -109,14 +109,14 @@ body {
   line-height: 1.15;
 }
 .header-stats dt {
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--nl-dim);
 }
 .header-stats dd {
   margin: 0;
-  font-size: 17px;
+  font-size: 20px;
 }
 .dim {
   color: var(--nl-dim);
@@ -286,7 +286,7 @@ button:disabled {
 }
 .city-map .lbl {
   pointer-events: none;
-  font-size: 15px;
+  font-size: 18px;
   fill: var(--nl-hi);
   paint-order: stroke;
   stroke: var(--nl-ink);
@@ -295,13 +295,13 @@ button:disabled {
   text-anchor: middle;
 }
 .city-map .lbl.sub {
-  font-size: 14px;
+  font-size: 17px;
   fill: var(--nl-line);
   stroke-width: 3px;
 }
 
 .city-map .lbl.owner {
-  font-size: 14px;
+  font-size: 17px;
   stroke-width: 3px;
 }
 
@@ -312,7 +312,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  font-size: 14px;
+  font-size: 17px;
 }
 /* Pinned to the foot of a column; stays in view when the column scrolls. */
 .column .pin-bottom {
@@ -325,7 +325,7 @@ button:disabled {
 }
 .column h2 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 400;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -336,7 +336,7 @@ button:disabled {
 .column small,
 .hint {
   color: var(--nl-dim);
-  font-size: 13px;
+  font-size: 16px;
 }
 .dot {
   display: inline-block;
@@ -420,7 +420,7 @@ button:disabled {
   color: var(--nl-hi);
 }
 .row input {
-  width: 64px;
+  width: 76px;
   padding: 4px 6px;
 }
 .row button,
@@ -462,7 +462,7 @@ button:disabled {
 }
 .asset-meta {
   color: var(--nl-dim);
-  font-size: 13px;
+  font-size: 16px;
 }
 .asset .row {
   margin-top: 4px;
@@ -471,7 +471,7 @@ button:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: 16px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -482,7 +482,7 @@ button:disabled {
 }
 .error {
   color: var(--nl-accent-hi);
-  font-size: 13px;
+  font-size: 16px;
 }
 .bar {
   height: 8px;
@@ -541,7 +541,7 @@ button:disabled {
 }
 .gang-card strong {
   font-weight: 400;
-  font-size: 17px;
+  font-size: 20px;
 }
 .gang-card:hover {
   background: var(--nl-lift);
@@ -561,7 +561,7 @@ button:disabled {
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 6ch;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 16px;
 }
 .share-name {
   overflow: hidden;
@@ -596,7 +596,7 @@ button:disabled {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: 16px;
   color: var(--nl-dim);
   margin: 2px 0 4px;
 }
@@ -695,7 +695,7 @@ select {
 }
 .num input,
 .row .num input {
-  width: 72px;
+  width: 84px;
   border: 0;
   border-radius: 0;
   background: transparent;
