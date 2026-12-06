@@ -170,6 +170,7 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
     gangs[`g${i}`] = {
       id: `g${i}`,
       name: t.name,
+      leader: t.leader,
       color: t.color,
       aggression: RULES.aggressionMin + gRng.next() * (RULES.aggressionMax - RULES.aggressionMin),
       wealth,

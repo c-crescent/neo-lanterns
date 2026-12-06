@@ -103,6 +103,8 @@ export type MercOrder = "community" | "attack" | "coup" | "threaten" | "bribe";
 export interface Gang {
   id: GangId;
   name: string;
+  /** Canon leader's name (empty when none is set). Display only. */
+  leader: string;
   /** Faction hue. Black / gold / red is reserved for the neutral UI. */
   color: string;
   /** 0..1: how readily the AI attacks. */

@@ -302,7 +302,7 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
               <Fragment key={g}>
                 <dt>
                   <Dot color={game.gangs[g]!.color} />
-                  {game.gangs[g]!.name}
+                  <span title={leaderTip(game.gangs[g]!)}>{game.gangs[g]!.name}</span>
                 </dt>
                 <dd title={truceNote(game, me.id, g)}>
                   {truceBetween(game.truces, me.id, g) ? "🕊 " : ""}
@@ -397,6 +397,16 @@ function truceNote(game: GameState, me: string, other: string): string {
 }
 
 /** Choose gangs, then ask for a truce or a loan. Answers come at the end of the day. */
+/** "Leader Name (Gang Name)", or just the gang name when no leader is set. */
+function leaderLabel(g: { name: string; leader: string }): string {
+  return g.leader ? `${g.leader} (${g.name})` : g.name;
+}
+
+/** Hover text for a gang name: its canon leader, when one is set. */
+function leaderTip(g: { name: string; leader: string }): string | undefined {
+  return g.leader ? leaderLabel(g) : undefined;
+}
+
 function NegotiationPanel({ game, dispatch, onClose }: { game: GameState; dispatch: Dispatch; onClose: () => void }) {
   const me = game.player!;
   const [picked, setPicked] = useState<string[]>([]);
@@ -432,7 +442,7 @@ function NegotiationPanel({ game, dispatch, onClose }: { game: GameState; dispat
                   <span className="asset-name">
                     <input type="checkbox" checked={picked.includes(g)} onChange={() => toggle(g)} />{" "}
                     <Dot color={gang.color} />
-                    {gang.name}
+                    {leaderLabel(gang)}
                   </span>
                   <span className="asset-meta">
                     regard {game.relations[g]![me]} · truce chance {Math.round(truceChance(game, me, g) * 100)}%
@@ -482,7 +492,7 @@ function NegotiationPanel({ game, dispatch, onClose }: { game: GameState; dispat
           return (
             <div key={g} className="row">
               <Dot color={gang.color} />
-              <span>{gang.name}</span>
+              <span>{leaderLabel(gang)}</span>
               <NumberField
                 value={n}
                 onChange={(v) => setAsks({ ...asks, [g]: v })}
@@ -870,7 +880,7 @@ export function DistrictPanel({
                 <>
                   {" · "}
                   <Dot color={game.gangs[ctrl]!.color} />
-                  run by {game.gangs[ctrl]!.name}
+                  run by <span title={leaderTip(game.gangs[ctrl]!)}>{game.gangs[ctrl]!.name}</span>
                 </>
               )}
             </p>
@@ -890,7 +900,7 @@ export function DistrictPanel({
                     <li key={k} className={gang && !gang.alive ? "out" : undefined} style={{ color }}>
                       <span className="share-name">
                         <Dot color={color} />
-                        {gang ? gang.name : "Street"}
+                        {gang ? <span title={leaderTip(gang)}>{gang.name}</span> : "Street"}
                       </span>
                       <span className="share-bar">
                         <i style={{ width: `${(points / RULES.poolPoints) * 100}%`, background: color }} />
@@ -978,7 +988,9 @@ export function GangPick({ game, onPick }: { game: GameState; onPick: (id: strin
               const g = game.gangs[id]!;
               return (
                 <button key={id} className="gang-card" style={{ borderColor: g.color }} onClick={() => onPick(id)}>
-                  <strong style={{ color: g.color }}>{g.name}</strong>
+                  <strong style={{ color: g.color }} title={leaderTip(g)}>
+                    {g.name}
+                  </strong>
                   <small>HQ: {game.world.districts[g.hq]!.name}</small>
                   <span>¥${n0(g.credits)}</span>
                   <span>{n0(totalMembers(game.assets, g))} in the crew</span>
