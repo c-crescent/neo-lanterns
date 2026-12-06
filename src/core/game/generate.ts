@@ -1,5 +1,5 @@
 import { Rng } from "../rng/rng";
-import type { Asset, District, DistrictId, GameState, Gang, GangId, Merc, MercStats } from "../types";
+import type { Asset, District, DistrictId, GameState, Gang, GangId, Merc } from "../types";
 import { generateWorld, type WorldOptions } from "../world/generate";
 import { CORE_OFFICIALS, RULES } from "./constants";
 import {
@@ -10,6 +10,7 @@ import {
   buildingTypesFor,
   personName,
 } from "./names";
+import { MERC_TEMPLATES } from "./mercs";
 import { bribePrice, ceilSafe, computeControl, coreDistrictId, districtIds, hopsFrom } from "./rules";
 
 export interface GameOptions extends WorldOptions {
@@ -41,20 +42,22 @@ function genCoreAssets(rng: Rng, district: District, used: Set<string>): Asset[]
   });
 }
 
-const STAT_KEYS = ["pow", "cha", "int", "tec", "ste"] as const;
-
-/** The mercenary pool: each merc is strong in one stat (7 to 10) and middling in the rest (2 to 7); POW is at least 3. */
-function genMercs(rng: Rng, used: Set<string>): Record<string, Merc> {
+/** The mercenary pool: `RULES.mercCount` mercs drawn at random from `MERC_TEMPLATES`. */
+function genMercs(rng: Rng): Record<string, Merc> {
   const out: Record<string, Merc> = {};
-  for (let i = 0; i < RULES.mercCount; i++) {
-    const star = rng.pick(STAT_KEYS);
-    const stats = {} as MercStats;
-    for (const k of STAT_KEYS) stats[k] = k === star ? rng.int(7, 10) : rng.int(2, 7);
-    stats.pow = Math.max(3, stats.pow);
-    const name = personName(rng, used);
-    used.add(name);
-    out[`m${i}`] = { id: `m${i}`, name, stats, employer: null, injuredUntil: 1 };
-  }
+  rng
+    .shuffle(MERC_TEMPLATES)
+    .slice(0, RULES.mercCount)
+    .forEach((t, i) => {
+      out[`m${i}`] = {
+        id: `m${i}`,
+        name: t.name,
+        description: t.description,
+        stats: { ...t.stats },
+        employer: null,
+        injuredUntil: 1,
+      };
+    });
   return out;
 }
 
@@ -284,11 +287,12 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
     world,
     day: 1,
     assets,
-    mercs: genMercs(root.fork("mercs"), usedNames),
+    mercs: genMercs(root.fork("mercs")),
     gangs,
     relations,
     truces: [],
     loans: [],
+    ceoLoans: [],
     refusedUntil: {},
     control: computeControl({}, assets, gangs, world),
     player: null,

@@ -5,6 +5,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.1-alpha] - 2026-12-06
+
+### Added
+
+- CEO loans: a CEO you hold lends 250 ¥$ per point of the seat. Interest of 5% falls due every 7 days (what you cannot pay is added to the debt), and no new loan from that CEO until the old one is repaid in full. Each held CEO can carry its own loan.
+- Mercenary pool: `src/core/game/mercs.ts` lists named mercs with set stats and a description (shown in the mercenary panel). Each game draws 8 at random.
+- Split action buttons: rows with several actions roll them into one button with a dropdown.
+
+### Changed
+
+- The currency is now Yuan Dollar, written ¥$.
+- You can no longer walk away from a CEO.
+- Action buttons sit on the right of their rows; hint text beside buttons became tooltips; assets sorted by gang list street assets last.
+
 ## [0.4.0-alpha] - 2026-12-06
 
 ### Added

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   InvalidActionError,
+  MERC_TEMPLATES,
   RULES,
   assetsByDistrict,
   endDay,
@@ -694,6 +695,7 @@ describe("mercenaries", () => {
     const names = [...ms.map((m) => m.name), ...Object.values(s.assets).map((a) => a.name)];
     expect(new Set(ms.map((m) => m.name)).size).toBe(ms.length);
     expect(generateGame("pool").mercs).toEqual(s.mercs);
+    for (const m of ms) expect(MERC_TEMPLATES.find((t) => t.name === m.name)?.stats).toEqual(m.stats);
     expect(names.length).toBeGreaterThan(0);
   });
 
@@ -800,5 +802,36 @@ describe("mercenaries", () => {
     expect(() =>
       step(hurt, { type: "queue", action: { kind: "bid", merc: "m0", credits: mercFloor(s.mercs.m0!.stats) } }),
     ).toThrow(InvalidActionError);
+  });
+});
+
+describe("CEO loans", () => {
+  const withCeo = (seed = "ceo") => {
+    const s = started(seed);
+    const ceo = Object.values(s.assets).find((a) => a.title?.endsWith(" CEO") && a.holder === "g0")!;
+    return { s, ceo };
+  };
+
+  it("never lets you walk away from a CEO", () => {
+    const { s, ceo } = withCeo();
+    expect(() => step(s, { type: "queue", action: { kind: "withdraw", asset: ceo.id } })).toThrow(InvalidActionError);
+  });
+
+  it("pays out today, charges weekly interest and allows one loan per CEO until repaid", () => {
+    const { s, ceo } = withCeo();
+    const sum = ceo.points * RULES.ceoLoanPerPoint;
+    let g = endDay(step(s, { type: "queue", action: { kind: "ceo-loan", asset: ceo.id } }), idle);
+    expect(g.ceoLoans).toEqual([{ asset: ceo.id, borrower: "g0", owed: sum, nextDue: s.day + RULES.ceoLoanInterval }]);
+    expect(() => step(g, { type: "queue", action: { kind: "ceo-loan", asset: ceo.id } })).toThrow(InvalidActionError);
+    while (g.day < s.day + RULES.ceoLoanInterval) g = endDay(g, idle);
+    g = endDay(g, idle);
+    expect(g.ceoLoans[0]!.nextDue).toBe(s.day + 2 * RULES.ceoLoanInterval);
+    expect(g.log.some((e) => e.text.includes("interest"))).toBe(true);
+    const owed = g.ceoLoans[0]!.owed;
+    const paid = step(g, { type: "queue", action: { kind: "ceo-repay", asset: ceo.id, credits: owed } });
+    expect(() => step(g, { type: "queue", action: { kind: "ceo-repay", asset: ceo.id, credits: owed - 1 } })).toThrow(
+      InvalidActionError,
+    );
+    expect(endDay(paid, idle).ceoLoans).toEqual([]);
   });
 });

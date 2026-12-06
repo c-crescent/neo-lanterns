@@ -274,6 +274,16 @@ export function loanTerms(
   };
 }
 
+/** Whether this asset is one of the core's corporate CEOs. */
+export function isCeo(asset: Pick<Asset, "kind" | "title">): boolean {
+  return asset.kind === "official" && !!asset.title?.endsWith(" CEO");
+}
+
+/** What a CEO's corporation lends. */
+export function ceoLoanFor(asset: Pick<Asset, "points">): number {
+  return asset.points * RULES.ceoLoanPerPoint;
+}
+
 /** Members and credits an action takes out of the pool the moment it is queued. */
 export function reservation(a: QueuedAction): { members: number; credits: number } {
   switch (a.kind) {
@@ -287,6 +297,9 @@ export function reservation(a: QueuedAction): { members: number; credits: number
       return { members: 0, credits: a.credits };
     case "hire":
       return { members: 0, credits: a.members * RULES.hireCost };
+    case "ceo-loan":
+      return { members: 0, credits: 0 };
+    case "ceo-repay":
     case "bribe":
     case "bid":
       return { members: 0, credits: a.credits };

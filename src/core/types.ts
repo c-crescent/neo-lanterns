@@ -77,6 +77,8 @@ export interface MercStats {
 export interface Merc {
   id: MercId;
   name: string;
+  /** A line of flavour, shown beside the stats. */
+  description: string;
   stats: MercStats;
   /** The gang that won the bid and has the merc on the current day; null while on the market. */
   employer: GangId | null;
@@ -120,6 +122,10 @@ export type QueuedAction =
   /** Take members off a garrison (at least 1 stays); they rejoin the free pool at the start of the day. */
   | { kind: "reduce"; asset: AssetId; members: number }
   | { kind: "withdraw"; asset: AssetId }
+  /** Ask a CEO you hold for a loan from their corporation. The sum is fixed by `ceoLoanFor`; it arrives today. */
+  | { kind: "ceo-loan"; asset: AssetId }
+  /** Pay a CEO loan back in full. `credits` is the whole debt, reserved now. */
+  | { kind: "ceo-repay"; asset: AssetId; credits: number }
   | { kind: "hire"; members: number }
   /** Ask a gang for a truce. Reserves nothing; the answer comes at the end of the day. */
   | { kind: "truce"; with: GangId }
@@ -142,6 +148,17 @@ export interface Truce {
 }
 
 export type LoanId = string;
+
+/** A loan from a CEO's corporation. Interest is due every week; the debt must be repaid in full. One per CEO. */
+export interface CeoLoan {
+  /** The CEO the loan came from. */
+  asset: AssetId;
+  borrower: GangId;
+  /** What is owed now (unpaid interest is added to it). */
+  owed: number;
+  /** Day the next interest payment falls due. */
+  nextDue: number;
+}
 
 /** Members on loan to a gang for the length of a truce. The deposit is held until they are returned. */
 export interface Loan {
@@ -180,6 +197,8 @@ export interface GameState {
   /** Truces in force or about to start. */
   truces: Truce[];
   loans: Loan[];
+  /** Loans from CEOs' corporations, at most one per CEO. */
+  ceoLoans: CeoLoan[];
   /** `refusedUntil[target][asker]`: the first day `asker` may propose a truce to `target` again. */
   refusedUntil: Record<GangId, Record<GangId, number>>;
   /** The gang that controls each district, or null. */

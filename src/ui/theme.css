@@ -367,6 +367,57 @@ button:disabled {
   display: flex;
   gap: 6px;
   align-items: center;
+  justify-content: flex-end; /* action buttons live on the right */
+}
+/* a row's label text hugs the left, inputs and buttons gather on the right */
+.row > span:not(.num):not(.split):not(.dot):first-of-type {
+  margin-right: auto;
+}
+.split {
+  position: relative;
+  display: inline-flex;
+}
+.row .split-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.row .split-main:only-child {
+  border-radius: 8px;
+}
+.row .split-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left-width: 0;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+}
+.split-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 100%;
+  white-space: nowrap;
+  background: var(--nl-ink);
+  border: var(--nl-border) solid #5a4118;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.split-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-color: transparent;
+}
+.split-menu button.on {
+  color: var(--nl-hi);
 }
 .row input {
   width: 64px;

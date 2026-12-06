@@ -119,6 +119,13 @@ export const RULES = {
   loanDefaultPenalty: 15,
   /** AI: daily chance (x aggression x how little it likes them) that a truced gang strikes. */
   aiBetrayRate: 0.1,
+  // CEO loans
+  /** A CEO lends this many credits per point of the seat (an 80-point CEO lends 20,000). */
+  ceoLoanPerPoint: 250,
+  /** Share of what is owed that comes due as interest. */
+  ceoLoanInterest: 0.05,
+  /** Days between interest payments. */
+  ceoLoanInterval: 7,
   // AI
   aiHireReserveDays: 4,
   logLimit: 200,

@@ -8,6 +8,7 @@ import {
   activeTruce,
   assetIds,
   casualties,
+  ceoLoanFor,
   ceilSafe,
   computeControl,
   controlledBy,
@@ -99,7 +100,9 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         action.kind === "truce" ||
         action.kind === "borrow" ||
         action.kind === "return" ||
-        action.kind === "forfeit"
+        action.kind === "forfeit" ||
+        action.kind === "ceo-loan" ||
+        action.kind === "ceo-repay"
       ) {
         diplomacy.push({ gang: g, action });
       } else if (action.kind === "bid") {
@@ -498,6 +501,30 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       });
       say(`${lender.name} lent ${name(g)} ${a.members} members until day ${truce.until}.`, g);
     }
+  // CEO loans: repayments first (a CEO can be repaid and asked again the same day only on a later day)
+  for (const g of order)
+    for (const d of diplomacy.filter((x) => x.gang === g)) {
+      const a = d.action;
+      if (a.kind !== "ceo-repay") continue;
+      const debt = s.ceoLoans.find((l) => l.asset === a.asset && l.borrower === g);
+      if (!debt) {
+        s.gangs[g]!.credits += a.credits;
+        continue;
+      }
+      s.ceoLoans = s.ceoLoans.filter((l) => l !== debt);
+      say(`${name(g)} paid back ¥$${a.credits} to ${s.assets[a.asset]!.title}.`, g);
+    }
+  for (const g of order)
+    for (const d of diplomacy.filter((x) => x.gang === g)) {
+      const a = d.action;
+      if (a.kind !== "ceo-loan") continue;
+      const ceo = s.assets[a.asset]!;
+      if (ceo.holder !== g || s.ceoLoans.some((l) => l.asset === ceo.id)) continue;
+      const sum = ceoLoanFor(ceo);
+      s.gangs[g]!.credits = round2(s.gangs[g]!.credits + sum);
+      s.ceoLoans.push({ asset: ceo.id, borrower: g, owed: sum, nextDue: s.day + RULES.ceoLoanInterval });
+      say(`${ceo.title} lent ${name(g)} ¥$${sum}.`, g);
+    }
   for (const g of order)
     for (const d of diplomacy.filter((x) => x.gang === g)) {
       const a = d.action;
@@ -524,6 +551,23 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     const whole = Math.floor(gang.carry);
     gang.carry -= whole;
     gang.free += whole;
+  }
+
+  // weekly interest on CEO loans: what the stash cannot cover is added to the debt
+  for (const loan of s.ceoLoans) {
+    if (loan.nextDue > s.day || !s.gangs[loan.borrower]!.alive) continue;
+    const gang = s.gangs[loan.borrower]!;
+    const interest = round2(loan.owed * RULES.ceoLoanInterest);
+    const paid = Math.min(interest, gang.credits);
+    gang.credits = round2(gang.credits - paid);
+    loan.owed = round2(loan.owed + interest - paid);
+    loan.nextDue = s.day + RULES.ceoLoanInterval;
+    say(
+      paid < interest
+        ? `${gang.name} could only pay ${paid} of ${interest} interest to ${s.assets[loan.asset]!.title}; the rest was added to the debt.`
+        : `${gang.name} paid ${interest} interest to ${s.assets[loan.asset]!.title}.`,
+      loan.borrower,
+    );
   }
 
   // ---- 6. salaries; when credits run out members desert, free ones first, then whole garrisons (smallest assets first)
@@ -571,6 +615,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       s.gangs[loan.borrower === g ? loan.lender : loan.borrower]!.credits += loan.deposit; // a dead gang's crew is gone
     s.loans = s.loans.filter((l) => l.borrower !== g && l.lender !== g);
     s.truces = s.truces.filter((t) => t.a !== g && t.b !== g);
+    s.ceoLoans = s.ceoLoans.filter((l) => l.borrower !== g);
     say(`${gang.name} is finished: it controls no district.`, g);
   }
   s.control = computeControl(s.control, s.assets, s.gangs, s.world);

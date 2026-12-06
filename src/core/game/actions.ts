@@ -4,6 +4,7 @@ import { RULES } from "./constants";
 import { endDay } from "./resolve";
 import {
   activeTruce,
+  isCeo,
   loanTerms,
   makeContext,
   mercAvailable,
@@ -43,16 +44,16 @@ export function validate(s: GameState, act: Action): string | null {
   const q = act.action;
   if (q.kind === "hire") {
     if (!Number.isInteger(q.members) || q.members < 1) return "Hire at least 1 member";
-    return me.credits >= q.members * RULES.hireCost ? null : "Not enough credits";
+    return me.credits >= q.members * RULES.hireCost ? null : "Not enough ¥$";
   }
   if (q.kind === "bid") {
     const m = s.mercs[q.merc];
     if (!m) return "No such merc";
     if (s.queue.some((x) => x.kind === "bid" && x.merc === q.merc)) return "Already bid on that merc";
     if (!mercAvailable(m, s.day + 1)) return `${m.name} is laid up until day ${m.injuredUntil}`;
-    if (!Number.isInteger(q.credits) || q.credits < 1) return "Bid at least 1 credit";
-    if (q.credits < mercFloor(m.stats)) return `${m.name} will not work for less than ${mercFloor(m.stats)} credits`;
-    return q.credits <= me.credits ? null : "Not enough credits";
+    if (!Number.isInteger(q.credits) || q.credits < 1) return "Bid at least ¥$1";
+    if (q.credits < mercFloor(m.stats)) return `${m.name} will not work for less than ¥$${mercFloor(m.stats)}`;
+    return q.credits <= me.credits ? null : "Not enough ¥$";
   }
   if (q.kind === "truce") {
     const other = s.gangs[q.with];
@@ -73,8 +74,8 @@ export function validate(s: GameState, act: Action): string | null {
     if (!Number.isInteger(q.members) || q.members < 1) return "Borrow at least 1 member";
     const terms = loanTerms(s, lender.id, me.id);
     if (q.members > terms.max) return `${lender.name} will lend at most ${terms.max}`;
-    if (q.credits !== q.members * terms.perMember) return `The deposit is ${q.members * terms.perMember} credits`;
-    return q.credits <= me.credits ? null : "Not enough credits";
+    if (q.credits !== q.members * terms.perMember) return `The deposit is ¥$${q.members * terms.perMember}`;
+    return q.credits <= me.credits ? null : "Not enough ¥$";
   }
   if (q.kind === "return" || q.kind === "forfeit") {
     const loan = s.loans.find((l) => l.id === q.loan);
@@ -87,15 +88,30 @@ export function validate(s: GameState, act: Action): string | null {
   const asset = s.assets[q.asset];
   if (!asset) return "No such asset";
   if (s.queue.some((x) => x.kind === q.kind && "asset" in x && x.asset === q.asset)) return "Already queued";
-  if (q.kind === "withdraw") return asset.holder === me.id ? null : "You do not hold that";
+  if (q.kind === "withdraw") {
+    if (isCeo(asset)) return "You cannot walk away from a CEO";
+    return asset.holder === me.id ? null : "You do not hold that";
+  }
+  if (q.kind === "ceo-loan") {
+    if (!isCeo(asset)) return "Only a CEO can lend";
+    if (asset.holder !== me.id) return "You do not hold that";
+    if (s.ceoLoans.some((l) => l.asset === asset.id)) return "Pay back the last loan first";
+    return null;
+  }
+  if (q.kind === "ceo-repay") {
+    const debt = s.ceoLoans.find((l) => l.asset === asset.id && l.borrower === me.id);
+    if (!debt) return "You owe that CEO nothing";
+    if (q.credits !== debt.owed) return `The debt is ¥$${debt.owed}`;
+    return q.credits <= me.credits ? null : "Not enough ¥$";
+  }
   if (q.kind === "bribe") {
     if (asset.kind !== "official") return "Bribe works on officials";
     if (asset.holder === me.id) return "You already hold that";
     if (asset.holder !== null && !s.gangs[asset.holder]!.alive) return "That gang is gone";
-    if (!Number.isInteger(q.credits) || q.credits < 1) return "Offer at least 1 credit";
-    if (q.credits > me.credits) return "Not enough credits";
+    if (!Number.isInteger(q.credits) || q.credits < 1) return "Offer at least ¥$1";
+    if (q.credits > me.credits) return "Not enough ¥$";
     const need = minBribe(makeContext(s), asset);
-    return q.credits >= need ? null : `Needs an offer of at least ${need} credits`;
+    return q.credits >= need ? null : `Needs an offer of at least ¥$${need}`;
   }
   if (!Number.isInteger(q.members) || q.members < 1) return "Commit at least 1 member";
   if (q.kind === "reduce") {
@@ -155,7 +171,7 @@ function validateDeploy(s: GameState, me: GangId, q: Extract<QueuedAction, { kin
     case "bribe": {
       if (!official) return "Bribe works on officials";
       const need = mercBribeNeed(minBribe(makeContext(s), asset), m.stats);
-      return mercBribeOffer(m.stats) >= need ? null : `${m.name} cannot charm that one (needs ${need} credits' worth)`;
+      return mercBribeOffer(m.stats) >= need ? null : `${m.name} cannot charm that one (needs ¥$${need}' worth)`;
     }
   }
 }

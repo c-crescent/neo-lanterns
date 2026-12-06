@@ -1,7 +1,9 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   RULES,
   assetIds,
+  ceoLoanFor,
+  isCeo,
   mercAvailable,
   mercBribeOffer,
   mercFloor,
@@ -39,6 +41,83 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString();
 /** Influence points of a district (1,000 in all) as a percentage. */
 const pct = (points: number) => `${n1((points / RULES.poolPoints) * 100)}%`;
+
+/** One thing a player can do from a list row. `input` says which field goes beside the button. */
+interface ActionItem {
+  key: string;
+  label: string;
+  title?: string;
+  disabled?: boolean;
+  input?: "members" | "offer" | "merc";
+  inputLabel?: string;
+  run: () => void;
+}
+
+/**
+ * Split button: the main part runs the current action, the caret opens a menu of every action and picking
+ * one makes it current. With a single action it is a plain button. Action buttons sit on the right.
+ */
+function ActionButton({
+  actions,
+  current,
+  onPick,
+}: {
+  actions: ActionItem[];
+  current: ActionItem;
+  onPick: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <span className="split" ref={ref}>
+      <button className="split-main" disabled={current.disabled} title={current.title} onClick={current.run}>
+        {current.label}
+      </button>
+      {actions.length > 1 && (
+        <>
+          <button className="split-caret" aria-label="More actions" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
+              <path
+                d={open ? "M1 5l4-4 4 4" : "M1 1l4 4 4-4"}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+          {open && (
+            <ul className="split-menu">
+              {actions.map((x) => (
+                <li key={x.key}>
+                  <button
+                    className={x.key === current.key ? "on" : undefined}
+                    disabled={x.disabled}
+                    title={x.title}
+                    onClick={() => {
+                      onPick(x.key);
+                      setOpen(false);
+                    }}
+                  >
+                    {x.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </span>
+  );
+}
 
 /** A whole-number field with themed steppers (the browser's own spinner ignores the theme). */
 function NumberField({
@@ -91,7 +170,7 @@ const ORDER_LABEL: Record<MercOrder, string> = {
 
 const STAT_INFO: [keyof Merc["stats"], string, string][] = [
   ["pow", "POW", "Power: fights like 10 members per point in attacks, coups and community work."],
-  ["cha", "CHA", "Charisma: worth 4,000 credits per point as a bribe, and +4% per point on a threat."],
+  ["cha", "CHA", "Charisma: worth ¥$4,000 per point as a bribe, and +4% per point on a threat."],
   ["int", "INT", "Intelligence: +3% strength and a 3% cheaper bribe per point."],
   ["tec", "TEC", "Technical: knocks 2 members per point out of a garrison before an assault."],
   ["ste", "STE", "Stealth: fewer injuries on the job."],
@@ -99,7 +178,7 @@ const STAT_INFO: [keyof Merc["stats"], string, string][] = [
 
 function describe(s: GameState, q: QueuedAction): string {
   if (q.kind === "hire") return `Recruit ${q.members} members`;
-  if (q.kind === "bid") return `Bid ${n0(q.credits)} credits for ${s.mercs[q.merc]!.name}`;
+  if (q.kind === "bid") return `Bid ¥$${n0(q.credits)} for ${s.mercs[q.merc]!.name}`;
   if (q.kind === "deploy") {
     const a = s.assets[q.asset]!;
     return `${s.mercs[q.merc]!.name}: ${ORDER_LABEL[q.order].toLowerCase()} ${a.name}, ${s.world.districts[a.district]!.name}`;
@@ -117,8 +196,12 @@ function describe(s: GameState, q: QueuedAction): string {
   const a = s.assets[q.asset]!;
   const where = `${a.name}, ${s.world.districts[a.district]!.name}`;
   switch (q.kind) {
+    case "ceo-loan":
+      return `Ask ${a.title} for ¥$${n0(ceoLoanFor(a))}`;
+    case "ceo-repay":
+      return `Pay back ¥$${n0(q.credits)} to ${a.title}`;
     case "bribe":
-      return `Pay off ${where} (${n0(q.credits)} credits)`;
+      return `Pay off ${where} (¥$${n0(q.credits)})`;
     case "coup":
       return `Coup against ${where} (${q.members})`;
     case "threaten":
@@ -136,7 +219,7 @@ function describe(s: GameState, q: QueuedAction): string {
   }
 }
 
-/** Your gang's day, credits, crew and net take: the header's at-a-glance readout. */
+/** Your gang's day, money, crew and net take: the header's at-a-glance readout. */
 export function HeaderStats({ game }: { game: GameState }) {
   const me = game.gangs[game.player!]!;
   const members =
@@ -167,7 +250,7 @@ export function HeaderStats({ game }: { game: GameState }) {
         </dd>
       </div>
       <div>
-        <dt>Credits</dt>
+        <dt>¥$</dt>
         <dd>{n0(me.credits)}</dd>
       </div>
       <div>
@@ -224,8 +307,12 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
             ))}
         </dl>
         <div className="row">
-          <button onClick={() => setTalksOpen(true)}>Negotiate</button>
-          <small>Rivals think less of you each time you target their assets.</small>
+          <button
+            title="Rivals think less of you each time you target their assets."
+            onClick={() => setTalksOpen(true)}
+          >
+            Negotiate
+          </button>
         </div>
       </section>
       {talksOpen && <NegotiationPanel game={game} dispatch={dispatch} onClose={() => setTalksOpen(false)} />}
@@ -234,21 +321,28 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
         <h2>Recruit</h2>
         <div className="row">
           <NumberField value={hire} onChange={setHire} label="Members to recruit" />
-          <button onClick={() => dispatch({ type: "queue", action: { kind: "hire", members: hire } })}>
-            Recruit for {n0(hire * RULES.hireCost)}
+          <button
+            title="Recruits join tomorrow."
+            onClick={() => dispatch({ type: "queue", action: { kind: "hire", members: hire } })}
+          >
+            Recruit for ¥${n0(hire * RULES.hireCost)}
           </button>
         </div>
-        <small>Recruits join tomorrow.</small>
       </section>
 
       <section>
         <h2>Mercenaries</h2>
         <div className="row">
-          <button onClick={() => setMercsOpen(true)}>Hire</button>
-          <small>
-            {mine > 0 ? `${mine} working for you today` : "Hire guns by sealed bid"}
-            {bidsPlaced > 0 ? ` · ${bidsPlaced} bid${bidsPlaced > 1 ? "s" : ""} placed` : ""}
-          </small>
+          <button title="Hire guns by sealed bid." onClick={() => setMercsOpen(true)}>
+            Hire
+          </button>
+          {(mine > 0 || bidsPlaced > 0) && (
+            <small>
+              {mine > 0 ? `${mine} working for you today` : ""}
+              {mine > 0 && bidsPlaced > 0 ? " · " : ""}
+              {bidsPlaced > 0 ? `${bidsPlaced} bid${bidsPlaced > 1 ? "s" : ""} placed` : ""}
+            </small>
+          )}
         </div>
       </section>
       {mercsOpen && <MercPanel game={game} dispatch={dispatch} onClose={() => setMercsOpen(false)} />}
@@ -394,7 +488,7 @@ function NegotiationPanel({ game, dispatch, onClose }: { game: GameState; dispat
                 title={why ?? undefined}
                 onClick={() => dispatch({ type: "queue", action })}
               >
-                Borrow for {n0(action.credits)}
+                Borrow for ¥${n0(action.credits)}
               </button>
               <small>
                 up to {terms.max} · {n0(terms.perMember)} each
@@ -413,25 +507,44 @@ function NegotiationPanel({ game, dispatch, onClose }: { game: GameState; dispat
               <span>
                 {l.members} from {game.gangs[l.lender]!.name} · due day {l.until} · deposit {n0(l.deposit)}
               </span>
-              <button
-                disabled={decided(l.id)}
-                onClick={() => dispatch({ type: "queue", action: { kind: "return", loan: l.id } })}
-              >
-                Return now
-              </button>
-              <button
-                disabled={decided(l.id)}
-                title="Keep the members; the lender keeps your deposit and thinks worse of you."
-                onClick={() => dispatch({ type: "queue", action: { kind: "forfeit", loan: l.id } })}
-              >
-                Keep them
-              </button>
+              <LoanActions game={game} loan={l} dispatch={dispatch} disabled={decided(l.id)} />
             </div>
           ))
         )}
       </section>
     </div>
   );
+}
+
+/** Return or keep a borrowed crew, as one split button. */
+function LoanActions({
+  loan,
+  dispatch,
+  disabled,
+}: {
+  game: GameState;
+  loan: GameState["loans"][number];
+  dispatch: Dispatch;
+  disabled: boolean;
+}) {
+  const [key, setKey] = useState("return");
+  const actions: ActionItem[] = [
+    {
+      key: "return",
+      label: "Return now",
+      disabled,
+      run: () => dispatch({ type: "queue", action: { kind: "return", loan: loan.id } }),
+    },
+    {
+      key: "forfeit",
+      label: "Keep them",
+      title: "Keep the members; the lender keeps your deposit and thinks worse of you.",
+      disabled,
+      run: () => dispatch({ type: "queue", action: { kind: "forfeit", loan: loan.id } }),
+    },
+  ];
+  const current = actions.find((x) => x.key === key)!;
+  return <ActionButton actions={actions} current={current} onPick={setKey} />;
 }
 
 /** Every merc: stats, who has them today, and a sealed bid for tomorrow. */
@@ -475,6 +588,7 @@ function MercPanel({ game, dispatch, onClose }: { game: GameState; dispatch: Dis
                       )}
                     </span>
                   </div>
+                  <div className="asset-meta">{m.description}</div>
                   <div className="merc-stats">
                     {STAT_INFO.map(([k, label, tip]) => (
                       <span key={k} title={tip}>
@@ -489,10 +603,10 @@ function MercPanel({ game, dispatch, onClose }: { game: GameState; dispatch: Dis
                         onChange={(n) => setBids({ ...bids, [id]: n })}
                         step={500}
                         label={`Bid for ${m.name}`}
-                        title={`At least ${n0(floor)} credits. Highest sealed bid gets ${m.name} tomorrow; losing bids are refunded.`}
+                        title={`At least ¥$${n0(floor)}. Highest sealed bid gets ${m.name} tomorrow; losing bids are refunded.`}
                       />
                       <button
-                        title={`At least ${n0(floor)} credits. Highest sealed bid gets ${m.name} tomorrow; losing bids are refunded.`}
+                        title={`At least ¥$${n0(floor)}. Highest sealed bid gets ${m.name} tomorrow; losing bids are refunded.`}
                         onClick={() =>
                           dispatch({ type: "queue", action: { kind: "bid", merc: id, credits: bids[id] ?? floor } })
                         }
@@ -526,6 +640,7 @@ function AssetRow({
   const me = game.gangs[game.player!]!;
   const holder = asset.holder ? game.gangs[asset.holder]! : null;
   const mine = asset.holder === me.id;
+  const debt = game.ceoLoans.find((l) => l.asset === asset.id && l.borrower === me.id);
   const rival = holder !== null && !mine;
   const street = holder === null;
   const official = asset.kind === "official";
@@ -561,6 +676,87 @@ function AssetRow({
     <NumberField value={value} onChange={setAmount} label={label} title={title} />
   );
 
+  const queue = (action: QueuedAction) => dispatch({ type: "queue", action });
+  const actions: ActionItem[] = [];
+  if (street && !official)
+    actions.push({
+      key: "community",
+      label: "Win over",
+      title: `At least ${suggested} needed`,
+      input: "members",
+      run: () => go("community"),
+    });
+  if (rival && !official)
+    actions.push({ key: "attack", label: "Attack", title: strengthTip, input: "members", run: () => go("attack") });
+  if (official && !mine) {
+    const tip = `At least ¥$${n0(minOffer)}`;
+    actions.push({
+      key: "bribe",
+      label: street ? "Pay off" : "Outbid",
+      title: tip,
+      input: "offer",
+      run: () => {
+        queue({ kind: "bribe", asset: asset.id, credits: offerValue });
+        setOffer(null);
+      },
+    });
+    actions.push({
+      key: "coup",
+      label: "Coup",
+      title: strengthTip,
+      input: "members",
+      inputLabel: "Crew for the coup",
+      run: () => go("coup"),
+    });
+  }
+  if (rival && official)
+    actions.push({
+      key: "threaten",
+      label: `Lean on (${cost})`,
+      title: `${Math.round(chance * 100)}% chance. If it fails, the whole crew is lost.`,
+      run: () => queue({ kind: "threaten", asset: asset.id, members: cost }),
+    });
+  if (mine) {
+    actions.push({ key: "reinforce", label: "Reinforce", input: "members", run: () => go("reinforce") });
+    actions.push({
+      key: "reduce",
+      label: "Pull back",
+      input: "members",
+      disabled: asset.garrison <= 1,
+      run: () => go("reduce"),
+    });
+    if (isCeo(asset) && debt)
+      actions.push({
+        key: "ceo-repay",
+        label: `Repay ¥$${n0(debt.owed)}`,
+        title: `Next interest ¥$${n0(debt.owed * RULES.ceoLoanInterest)} on day ${debt.nextDue}`,
+        run: () => queue({ kind: "ceo-repay", asset: asset.id, credits: debt.owed }),
+      });
+    else if (isCeo(asset))
+      actions.push({
+        key: "ceo-loan",
+        label: `Ask for a loan (¥$${n0(ceoLoanFor(asset))})`,
+        title: `${n0(RULES.ceoLoanInterest * 100)}% interest every ${RULES.ceoLoanInterval} days, until repaid in full`,
+        run: () => queue({ kind: "ceo-loan", asset: asset.id }),
+      });
+    else actions.push({ key: "withdraw", label: "Walk away", run: () => queue({ kind: "withdraw", asset: asset.id }) });
+  }
+  if (merc && !mine)
+    for (const order of ["bribe", "coup", "threaten", "attack", "community"] as MercOrder[]) {
+      const deploy: QueuedAction = { kind: "deploy", merc: merc.id, order, asset: asset.id };
+      if (validate(game, { type: "queue", action: deploy }) !== null) continue;
+      actions.push({
+        key: `merc-${order}`,
+        label: `Merc: ${ORDER_LABEL[order]}`,
+        title: `${merc.name} works alone: strength ${n1(mercStrength(merc.stats))}, offer ¥$${n0(mercBribeOffer(merc.stats))}`,
+        input: "merc",
+        run: () => queue(deploy),
+      });
+    }
+  const [actionKey, setActionKey] = useState<string | null>(null);
+  const current =
+    actions.find((x) => x.key === actionKey && !x.disabled) ?? actions.find((x) => !x.disabled) ?? actions[0]!;
+
   return (
     <li className="asset">
       <div className="asset-head">
@@ -585,106 +781,22 @@ function AssetRow({
           "Nobody's"
         )}
       </div>
-      {!queued && (
+      {!queued && actions.length > 0 && (
         <div className="row">
-          {street && !official && (
-            <>
-              {membersInput("Crew to send", `At least ${suggested} needed`)}
-              <button title={`At least ${suggested} needed`} onClick={() => go("community")}>
-                Win over
-              </button>
-            </>
+          {current.input === "members" && membersInput(current.inputLabel ?? "Crew to send", current.title)}
+          {current.input === "offer" && (
+            <NumberField value={offerValue} onChange={setOffer} step={100} label="¥$ to offer" title={current.title} />
           )}
-          {rival && !official && (
-            <>
-              {membersInput("Crew to send", strengthTip)}
-              <button title={strengthTip} onClick={() => go("attack")}>
-                Attack
-              </button>
-            </>
+          {current.input === "merc" && merc && (
+            <select value={merc.id} onChange={(e) => setMercPick(e.target.value)} aria-label="Merc to send">
+              {idleMercs.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
           )}
-          {official && !mine && (
-            <>
-              <NumberField
-                value={offerValue}
-                onChange={setOffer}
-                step={100}
-                label="Credits to offer"
-                title={`At least ${n0(minOffer)} credits`}
-              />
-              <button
-                title={`At least ${n0(minOffer)} credits`}
-                onClick={() => {
-                  dispatch({ type: "queue", action: { kind: "bribe", asset: asset.id, credits: offerValue } });
-                  setOffer(null);
-                }}
-              >
-                {street ? "Pay off" : "Outbid"}
-              </button>
-            </>
-          )}
-          {official && !mine && (
-            <>
-              {membersInput("Crew for the coup", strengthTip)}
-              <button title={strengthTip} onClick={() => go("coup")}>
-                Coup
-              </button>
-            </>
-          )}
-          {rival && official && (
-            <>
-              <button
-                title={`${Math.round(chance * 100)}% chance. If it fails, the whole crew is lost.`}
-                onClick={() =>
-                  dispatch({ type: "queue", action: { kind: "threaten", asset: asset.id, members: cost } })
-                }
-              >
-                Lean on ({cost})
-              </button>
-            </>
-          )}
-          {mine && (
-            <>
-              {membersInput("Crew to send")}
-              <button onClick={() => go("reinforce")}>Reinforce</button>
-              <button disabled={asset.garrison <= 1} onClick={() => go("reduce")}>
-                Pull back
-              </button>
-              <button onClick={() => dispatch({ type: "queue", action: { kind: "withdraw", asset: asset.id } })}>
-                Walk away
-              </button>
-            </>
-          )}
-        </div>
-      )}
-      {!queued && merc && !mine && (
-        <div className="row">
-          <select value={merc.id} onChange={(e) => setMercPick(e.target.value)} aria-label="Merc to send">
-            {idleMercs.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-          {(["bribe", "coup", "threaten", "attack", "community"] as MercOrder[])
-            .filter(
-              (order) =>
-                validate(game, {
-                  type: "queue",
-                  action: { kind: "deploy", merc: merc.id, order, asset: asset.id },
-                }) === null,
-            )
-            .map((order) => (
-              <button
-                key={order}
-                title={`${merc.name} works alone: strength ${n1(mercStrength(merc.stats))}, offer ${n0(mercBribeOffer(merc.stats))} credits`}
-                onClick={() =>
-                  dispatch({ type: "queue", action: { kind: "deploy", merc: merc.id, order, asset: asset.id } })
-                }
-              >
-                {ORDER_LABEL[order]}
-              </button>
-            ))}
+          <ActionButton actions={actions} current={current} onPick={setActionKey} />
         </div>
       )}
       {queued && <div className="asset-meta">Move planned</div>}
@@ -715,7 +827,7 @@ export function DistrictPanel({
   const ctrl = d ? game.control[d.id] : null;
   const share: Record<string, number> = {};
   for (const a of list) share[a.holder ?? "street"] = (share[a.holder ?? "street"] ?? 0) + a.points;
-  const holderName = (a: Asset) => (a.holder ? game.gangs[a.holder]!.name : "~"); // street sorts last
+  const holderName = (a: Asset) => (a.holder ? game.gangs[a.holder]!.name : "");
   // The filter outlives district changes. It only falls back to "all" if the chosen gang is gone.
   const active = filter !== "all" && filter !== "street" && !game.gangs[filter]?.alive ? "all" : filter;
   const gangOptions = Object.keys(game.gangs).sort(
@@ -728,7 +840,11 @@ export function DistrictPanel({
     .filter((a) => active === "all" || (a.holder ?? "street") === active)
     .sort(
       sort === "gang"
-        ? (a, b) => holderName(a).localeCompare(holderName(b)) || b.points - a.points || (a.id < b.id ? -1 : 1)
+        ? (a, b) =>
+            Number(a.holder === null) - Number(b.holder === null) || // street assets last
+            holderName(a).localeCompare(holderName(b)) ||
+            b.points - a.points ||
+            (a.id < b.id ? -1 : 1)
         : (a, b) => b.points - a.points || (a.id < b.id ? -1 : 1),
     );
 
@@ -851,7 +967,7 @@ export function GangPick({ game, onPick }: { game: GameState; onPick: (id: strin
                 <button key={id} className="gang-card" style={{ borderColor: g.color }} onClick={() => onPick(id)}>
                   <strong style={{ color: g.color }}>{g.name}</strong>
                   <small>HQ: {game.world.districts[g.hq]!.name}</small>
-                  <span>{n0(g.credits)} credits</span>
+                  <span>¥${n0(g.credits)}</span>
                   <span>{n0(totalMembers(game.assets, g))} in the crew</span>
                 </button>
               );
