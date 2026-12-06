@@ -5,6 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.23-alpha] - 2026-12-06
+
+### Changed
+
+- Personalised mercs to be more unique.
+
 ## [0.4.2-alpha] - 2026-12-06
 
 ### Added
