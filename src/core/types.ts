@@ -10,13 +10,20 @@ export interface District {
   neighbors: DistrictId[];
   /** Cell polygon in unit coordinates (Voronoi cell, or the circle for the centre); the source of `neighbors`. */
   cell: [number, number][];
-  trait: DistrictTrait;
+  /** 1 to 3 traits, strongest first. Weights are whole percents and add up to 100. */
+  traits: TraitShare[];
   /** Set only on the city centre: its `cell` is a circle of this radius (unit coordinates) around (x, y). */
   circle?: number;
 }
 
+export interface TraitShare {
+  trait: DistrictTrait;
+  /** Whole percent of the district this trait makes up. */
+  weight: number;
+}
+
 export type DistrictTrait =
-  | "none"
+  | "core" // the city centre only; no effects
   | "black-market"
   | "data-hub"
   | "clinic"
@@ -24,7 +31,12 @@ export type DistrictTrait =
   | "slums"
   | "plaza" // corporate buildings
   | "highrise" // wealthy elites
-  | "industrial";
+  | "industrial"
+  | "docks" // ports and freight
+  | "neon-strip" // nightlife
+  | "old-quarter" // heritage lanes and martial schools
+  | "civic" // police, courts, tax
+  | "campus"; // students
 
 /** A generated city: just its seed and districts. Same seed + options => identical world. */
 export interface World {

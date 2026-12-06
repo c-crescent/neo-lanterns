@@ -50,7 +50,7 @@ describe("world generation", () => {
   // Golden snapshot: fails if worldgen changes output for a known seed.
   // That is expected when generation changes on purpose: update the snapshot.
   it("matches golden fingerprint", () => {
-    expect(fingerprint(generateWorld("golden"))).toMatchInlineSnapshot(`"5071de51"`);
+    expect(fingerprint(generateWorld("golden"))).toMatchInlineSnapshot(`"c01e2b18"`);
   });
 });
 
@@ -141,4 +141,41 @@ describe("city centre", () => {
     expect(Object.values(s.districts).reduce((a, d) => a + area(d.cell), 0)).toBeCloseTo(1, 9);
     expect(s.districts["d0"]!.neighbors.length).toBeGreaterThanOrEqual(3);
   });
+});
+
+describe("district traits", () => {
+  const seeds = ["night-city-42", "golden", "a", "b", "geo-1", "geo-2", "geo-3"];
+
+  it.each(seeds)("every district has 1 to 3 distinct traits adding up to 100 (%s)", (seed) => {
+    for (const d of Object.values(generateWorld(seed).districts)) {
+      const names = d.traits.map((t) => t.trait);
+      expect(names.length).toBeGreaterThanOrEqual(1);
+      expect(names.length).toBeLessThanOrEqual(3);
+      expect(new Set(names).size).toBe(names.length);
+      expect(d.traits.reduce((s, t) => s + t.weight, 0)).toBe(100);
+      const w = d.traits.map((t) => t.weight);
+      expect(w).toEqual([...w].sort((a, b) => b - a));
+    }
+  });
+
+  it.each(seeds)("only the core has the core trait, and it has only that (%s)", (seed) => {
+    for (const d of Object.values(generateWorld(seed).districts)) {
+      const isCore = d.circle !== undefined;
+      expect(d.traits.some((t) => t.trait === "core")).toBe(isCore);
+      if (isCore) expect(d.traits).toEqual([{ trait: "core", weight: 100 }]);
+    }
+  });
+
+  it.each([...seeds, ...Array.from({ length: 40 }, (_, i) => `traits-${i}`)])(
+    "every spawnable trait appears in at least one district (%s)",
+    (seed) => {
+      for (const districtCount of [20, 30]) {
+        const seen = new Set<string>();
+        for (const d of Object.values(generateWorld(seed, { districtCount }).districts))
+          for (const t of d.traits) seen.add(t.trait);
+        seen.delete("core");
+        expect(seen.size).toBe(13);
+      }
+    },
+  );
 });

@@ -181,28 +181,42 @@ export const CORE_OFFICIALS: readonly { title: string; points: number; corporati
   ...Array.from({ length: 7 }, () => ({ title: "CEO", points: 80, corporation: true as const })),
 ];
 
-/** Income multiplier per controlled district. */
+/**
+ * Income multiplier per trait. A district blends its traits by weight. Traits are balanced as a set: each
+ * is worth about the same in ¥$ a day (2000 x income + 180 x recruit weight, about 2200 to 2550), so
+ * high income trades against recruiting. `core` is the plain baseline.
+ */
 export const TRAIT_INCOME: Record<DistrictTrait, number> = {
-  none: 1,
-  clinic: 0.9,
-  slums: 0.6,
-  "black-market": 1.2,
-  "data-hub": 1.2,
-  "arms-depot": 1,
-  plaza: 1.3,
-  highrise: 1.5,
-  industrial: 1.2,
+  core: 1,
+  slums: 0.85,
+  campus: 0.9,
+  "old-quarter": 1,
+  industrial: 1,
+  clinic: 1.1,
+  "data-hub": 1.1,
+  "arms-depot": 1.1,
+  docks: 1.15,
+  "black-market": 1.15,
+  civic: 1.15,
+  plaza: 1.2,
+  "neon-strip": 1.2,
+  highrise: 1.25,
 };
 
-/** Recruit weight per controlled district, against RULES.recruitBase members a day. */
+/** Recruit weight per trait, against RULES.recruitBase members a day. Blended by weight like income. */
 export const TRAIT_RECRUIT: Record<DistrictTrait, number> = {
+  core: 1,
   slums: 3,
+  campus: 2.5,
   industrial: 2,
-  "black-market": 2,
+  "old-quarter": 1.5,
   "arms-depot": 1.5,
-  none: 1,
+  "black-market": 1.2,
   clinic: 1,
+  docks: 1,
+  "data-hub": 0.8,
+  "neon-strip": 0.8,
   plaza: 0.5,
-  "data-hub": 0.5,
+  civic: 0.5,
   highrise: 0.3,
 };

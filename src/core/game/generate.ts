@@ -65,7 +65,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, us
   const buildings = rng.int(RULES.buildingsMin, RULES.buildingsMax) - (hqGang ? 1 : 0);
   const officials = rng.int(RULES.officialsMin, RULES.officialsMax);
   const landmarks = rng.int(RULES.landmarksMin, RULES.landmarksMax);
-  const types = buildingTypesFor(district.trait);
+  const types = buildingTypesFor(district.traits);
 
   // A few large landmarks hold most of the points; the rest are small. Officials sit in between.
   interface Spec {

@@ -19,11 +19,36 @@ Items marked **(default)** are my assumptions, not yet confirmed. All numbers ar
 - Every district always holds exactly **1,000 points of influence**.
 - Those points sit in **assets**: **20 to 30 buildings** plus a handful of **officials** (about 3 to 5 **(default)**). Each asset is worth some points, and the values add up to exactly 1,000.
 - Values are **uneven**: a few large landmarks hold most of the points, the rest are small. Traits bias which kinds of buildings appear (data centres in data hubs, factories in industrial districts, and so on).
-- Each asset has **one holder**: a gang, or the **street** (nobody). Assets are never split.
+- Each asset has **one holder**: a gang, or the **street**. Assets are never split.
 - A gang's **influence** in a district is the sum of the points of the assets it holds. The street's influence is the rest.
 - **Held assets pay a little income:** each asset a gang holds pays **1 credit per point per day** **(default)**, even if the gang does not control the district.
 - **Officials give abilities:** each official a gang holds makes that gang's actions in the official's district cost **10% fewer members** **(default)**, stacking up to 50%. Specific official types and their own abilities (a police chief, a councillor, an inspector) are to be defined later.
 - **The HQ building is special** **(default)**: it is worth 200 points, it supplies **about 1 extra recruit a day**, and its garrison counts **double** when defending.
+
+### Traits
+
+Every district has **1 to 3 traits** (45% / 35% / 20%), each with a **weight** in whole percents adding up to 100 (splits like 70/30, 50/30/20). The city centre has only the **core** trait, which no other district can roll and which has no effects (income 1, recruit weight 1, generic buildings only).
+
+A district's income multiplier and recruit weight are the **weighted average** of its traits. Its buildings are drawn from the generic pool plus each trait's buildings, which weigh `2 x share x number of traits`. The map tile and label show the strongest trait; the district panel lists all of them.
+
+Traits are balanced as a set: each is worth about the same in ¥$ a day (`2000 x income + 180 x recruit weight`, 2,200 to 2,550), so high income trades against recruiting. `slums` and `industrial` are twice as likely to roll as the rest. **Every seed uses all 13 spawnable traits at least once:** after rolling, each missing trait replaces the most common trait in a district that lacks it (weights stay). Maps too small to hold all 13 trait slots may miss some.
+
+| Trait | Income | Recruit weight | Members/day |
+|---|---|---|---|
+| core (centre only) | 1.0 | 1 | 0.30 |
+| slums | 0.85 | 3 | 0.90 |
+| campus | 0.9 | 2.5 | 0.75 |
+| industrial | 1.0 | 2 | 0.60 |
+| old quarter | 1.0 | 1.5 | 0.45 |
+| arms depot | 1.1 | 1.5 | 0.45 |
+| black market | 1.15 | 1.2 | 0.36 |
+| clinic | 1.1 | 1 | 0.30 |
+| docks | 1.15 | 1 | 0.30 |
+| data hub | 1.1 | 0.8 | 0.24 |
+| neon strip | 1.2 | 0.8 | 0.24 |
+| plaza | 1.2 | 0.5 | 0.15 |
+| civic | 1.15 | 0.5 | 0.15 |
+| highrise | 1.25 | 0.3 | 0.09 |
 
 ### Control
 
@@ -48,7 +73,7 @@ Gangs have two resources:
 **Recruiting:**
 
 - **Hire with ¥$:** **¥$600 per member** **(default, balance-tested)**, queued like an action; the recruits are free from the next day. At ¥$1,000, poor gangs (many members, little money) won far more often than rich ones; at 600 the two are about even.
-- **Controlled districts supply recruits:** each controlled district adds **members per day by trait** **(default)**, as a weight against a base of 0.3 members a day: slums 0.9, industrial 0.6, black market 0.6, arms depot 0.45, none 0.3, clinic 0.3, plaza 0.15, data hub 0.15, highrise 0.09. Fractions carry over to the next day. (All recruit rates were cut by 70% after balance testing: at the old rates members piled up faster than salaries could be paid.)
+- **Controlled districts supply recruits:** each controlled district adds members per day from its traits, as a weight against a base of 0.3 members a day, blended by trait share (see Traits below). Fractions carry over to the next day. (All recruit rates were cut by 70% after balance testing: at the old rates members piled up faster than salaries could be paid.)
 - **Certain buildings supply recruits:** some building types (bars, gyms and the like **(default)**, to be defined) generate members each day while you hold them, about 0.15 a day each **(default)**.
 
 ### Gangs and the start
@@ -147,7 +172,7 @@ A **street asset** that several gangs go for is a strength contest between the g
 4. **Street takeovers** (bribe and build community): each asset goes to the strongest committed gang.
 5. **Attacks** are resolved asset by asset, as above. An attack on an asset that is no longer held by the rival it was aimed at (it was withdrawn, for example) fails and refunds.
 6. **Control** is recalculated.
-7. **Income:** each controlled district pays its controller **¥$2,000** a day **(default)**, times a trait multiplier (placeholder, tuned later), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
+7. **Income:** each controlled district pays its controller **¥$2,000** a day **(default)**, times the district's blended trait multiplier (see Traits), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
 8. **Salaries** are paid; any shortfall causes **desertion**.
 9. Win and loss are checked, then the day advances.
 
@@ -172,7 +197,7 @@ The core has **no buildings**. Its assets are **10 officials** worth 1,000 point
 
 ## Roadmap
 
-- [x] Seeded RNG and district map generation (20 districts, circular core, 9 traits)
+- [x] Seeded RNG and district map generation (20 districts, circular core, 13 traits plus the core)
 - [x] Map UI: circuit-board backgrounds, seals, layout (header, map, two columns)
 - [ ] District assets: buildings and officials summing to 1,000 points
 - [ ] Gangs: generation, unique non-core HQs, wealth, starting members and ¥$, starting influence and garrisons, player pick

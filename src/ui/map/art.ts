@@ -2,20 +2,8 @@ import type { DistrictTrait } from "../../core";
 
 type Pt = readonly [number, number];
 
-export const TRAIT_GLYPH: Record<DistrictTrait, string> = {
-  none: "街",
-  "black-market": "黑",
-  "data-hub": "数",
-  clinic: "医",
-  "arms-depot": "军",
-  slums: "棚",
-  plaza: "企",
-  highrise: "高",
-  industrial: "工",
-};
-
 export const TRAIT_LABEL: Record<DistrictTrait, { zh: string; en: string }> = {
-  none: { zh: "街区", en: "Plain district" },
+  core: { zh: "核心", en: "Core" },
   "black-market": { zh: "黑市", en: "Black market" },
   "data-hub": { zh: "数据", en: "Data hub" },
   clinic: { zh: "诊所", en: "Clinic" },
@@ -24,6 +12,11 @@ export const TRAIT_LABEL: Record<DistrictTrait, { zh: string; en: string }> = {
   plaza: { zh: "企业", en: "Plaza" },
   highrise: { zh: "高层", en: "Highrise" },
   industrial: { zh: "工业", en: "Industrial" },
+  docks: { zh: "港口", en: "Docks" },
+  "neon-strip": { zh: "夜街", en: "Neon strip" },
+  "old-quarter": { zh: "古城", en: "Old quarter" },
+  civic: { zh: "市府", en: "Civic" },
+  campus: { zh: "学园", en: "Campus" },
 };
 
 const GANG_GLYPHS: Record<string, string> = {
@@ -51,7 +44,7 @@ export function gangGlyph(name: string): string {
   return [...GLYPH_POOL][h % [...GLYPH_POOL].length]!;
 }
 
-export const TRAITS = Object.keys(TRAIT_GLYPH) as DistrictTrait[];
+export const TRAITS = Object.keys(TRAIT_LABEL) as DistrictTrait[];
 
 const f1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -154,6 +147,61 @@ function industrialMotif(x: number, y: number): string {
   );
 }
 
+/** docks: a gantry crane over stacked containers. */
+function docksMotif(x: number, y: number): string {
+  return (
+    `<path class="sh" d="M${x - 30} ${y + 24}V${y - 22}H${x + 6}M${x - 22} ${y + 24}V${y - 22}M${x - 30} ${y - 22}L${x - 22} ${y - 30}H${x + 20}" fill="none" stroke-opacity=".65" stroke-width="1.5"/>` +
+    `<path class="sA" d="M${x + 4} ${y - 30}V${y - 6}" stroke-opacity=".8" stroke-width="1.4"/>` +
+    rectO(x - 4, y - 6, 16, 8, "sA", 0.8) +
+    rectO(x - 8, y + 10, 14, 14, "sl", 0.6) +
+    rectO(x + 8, y + 10, 14, 14, "sl", 0.6) +
+    `<path class="sl" d="M${x - 36} ${y + 24}H${x + 30}" stroke-opacity=".5" stroke-width="1.4"/>`
+  );
+}
+
+/** neon-strip: a hanging sign with double-stroked tubes and a spark. */
+function neonMotif(x: number, y: number): string {
+  return (
+    `<path class="sA" d="M${x - 24} ${y - 22}V${y - 8}M${x + 24} ${y - 22}V${y - 8}" stroke-opacity=".5" stroke-width="1.2"/>` +
+    rectO(x - 28, y - 8, 56, 28, "sA", 0.85) +
+    rectO(x - 23, y - 3, 46, 18, "sh", 0.4) +
+    `<path class="sh" d="M${x - 14} ${y + 6}H${x - 4}M${x + 4} ${y + 6}H${x + 14}" stroke-opacity=".85" stroke-width="3"/>` +
+    `<circle class="fA" cx="${x + 20}" cy="${y - 14}" r="2.4" fill-opacity=".9"/>`
+  );
+}
+
+/** old-quarter: a two-tier pagoda roof over a gate. */
+function oldQuarterMotif(x: number, y: number): string {
+  return (
+    `<path class="sA" d="M${x - 34} ${y - 4}Q${x - 14} ${y - 4} ${x - 8} ${y - 16}H${x + 8}Q${x + 14} ${y - 4} ${x + 34} ${y - 4}" fill="none" stroke-opacity=".8" stroke-width="1.8"/>` +
+    `<path class="sA" d="M${x - 22} ${y - 16}Q${x - 8} ${y - 18} ${x} ${y - 30}Q${x + 8} ${y - 18} ${x + 22} ${y - 16}" fill="none" stroke-opacity=".8" stroke-width="1.8"/>` +
+    `<path class="sh" d="M${x - 20} ${y - 4}V${y + 24}M${x + 20} ${y - 4}V${y + 24}M${x - 12} ${y + 4}H${x + 12}" stroke-opacity=".6" stroke-width="1.6"/>` +
+    `<circle class="fA" cx="${x}" cy="${y - 32}" r="2" fill-opacity=".9"/>`
+  );
+}
+
+/** civic: a pediment on four columns. */
+function civicMotif(x: number, y: number): string {
+  const cols = [-20, -7, 7, 20].map((dx) => `M${x + dx} ${y - 6}V${y + 20}`).join("");
+  return (
+    `<path class="sA" d="M${x - 30} ${y - 8}L${x} ${y - 28}L${x + 30} ${y - 8}Z" fill="none" stroke-opacity=".8" stroke-width="1.6" stroke-linejoin="miter"/>` +
+    `<path class="sh" d="${cols}" stroke-opacity=".6" stroke-width="2.4"/>` +
+    `<path class="sl" d="M${x - 32} ${y + 24}H${x + 32}M${x - 28} ${y + 20}H${x + 28}" stroke-opacity=".55" stroke-width="1.4"/>` +
+    `<circle class="fA" cx="${x}" cy="${y - 14}" r="2.2" fill-opacity=".9"/>`
+  );
+}
+
+/** campus: an open book under a clock tower. */
+function campusMotif(x: number, y: number): string {
+  return (
+    rectO(x - 6, y - 32, 12, 30, "sh", 0.65) +
+    `<circle class="sA" cx="${x}" cy="${y - 22}" r="4" fill="none" stroke-opacity=".85" stroke-width="1.4"/>` +
+    `<path class="sA" d="M${x} ${y - 22}V${y - 25}M${x} ${y - 22}H${x + 2.5}" stroke-opacity=".85" stroke-width="1.2"/>` +
+    `<path class="sh" d="M${x - 30} ${y + 4}Q${x - 14} ${y - 2} ${x} ${y + 8}Q${x + 14} ${y - 2} ${x + 30} ${y + 4}V${y + 22}Q${x + 14} ${y + 16} ${x} ${y + 26}Q${x - 14} ${y + 16} ${x - 30} ${y + 22}Z" fill="none" stroke-opacity=".7" stroke-width="1.5"/>` +
+    `<path class="sl" d="M${x} ${y + 8}V${y + 26}" stroke-opacity=".5" stroke-width="1.2"/>`
+  );
+}
+
 /** The 192x192 pattern tile for a trait: PCB traces and vias, plus one accent that says what the district is. */
 export function tileMarkup(trait: DistrictTrait): string {
   const rust = trait === "slums";
@@ -222,7 +270,17 @@ export function tileMarkup(trait: DistrictTrait): string {
       return base + highriseMotif(CX, CY);
     case "industrial":
       return base + industrialMotif(CX, CY - 4);
-    case "none":
+    case "docks":
+      return base + docksMotif(CX, CY - 4);
+    case "neon-strip":
+      return base + neonMotif(CX, CY - 4);
+    case "old-quarter":
+      return base + oldQuarterMotif(CX, CY);
+    case "civic":
+      return base + civicMotif(CX, CY - 2);
+    case "campus":
+      return base + campusMotif(CX, CY - 4);
+    case "core":
       return base;
   }
 }

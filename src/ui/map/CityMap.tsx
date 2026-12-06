@@ -59,7 +59,7 @@ export interface Owner {
 
 export interface CityMapProps {
   world: World;
-  /** District id -> controlling gang (omitted or missing = nobody). */
+  /** District id -> controlling gang (omitted or missing = no controller). */
   owners?: Record<string, Owner | undefined>;
   selected: string | null;
   onSelect: (id: string) => void;
@@ -108,7 +108,7 @@ export function CityMap({ world, owners, selected, onSelect }: CityMapProps) {
             </clipPath>
             <pattern
               id={`cm-p-${d.id}`}
-              href={`#cm-t-${d.trait}`}
+              href={`#cm-t-${d.traits[0]!.trait}`}
               patternTransform={`translate(${ox} ${oy}) scale(${TILE_SCALE})`}
             />
           </g>
@@ -145,9 +145,9 @@ interface CellProps {
 const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, onSelect }: CellProps) {
   const h = SEAL / 2;
   const c = 6; // seal corner chamfer
-  const label = TRAIT_LABEL[d.trait];
+  const label = TRAIT_LABEL[d.traits[0]!.trait];
   return (
-    <g className={`cell${selected ? " sel" : ""}`} data-id={d.id} data-trait={d.trait} onClick={() => onSelect(d.id)}>
+    <g className={`cell${selected ? " sel" : ""}`} data-id={d.id} data-trait={d.traits.map((t) => t.trait).join(" ")} onClick={() => onSelect(d.id)}>
       <polygon points={points} fill={`url(#cm-g-${d.id})`} />
       <polygon points={points} fill="url(#cm-scan)" />
       <g clipPath={`url(#cm-c-${d.id})`}>

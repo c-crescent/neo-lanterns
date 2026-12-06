@@ -35,6 +35,7 @@ import {
   type GameState,
   type QueuedAction,
 } from "../core";
+import { TRAIT_LABEL } from "./map/art";
 
 export type Dispatch = (action: Parameters<typeof import("../core").step>[1]) => void;
 
@@ -772,17 +773,16 @@ function AssetRow({
       </div>
       <div className="asset-meta">
         {asset.kind === "official" ? "Official" : "Building"}
-        {asset.recruiter && " · recruiting ground"} ·{" "}
-        {holder ? (
+        {asset.recruiter && " · recruiting ground"}
+        {holder && (
           <>
+            {" · "}
             <Dot color={holder.color} />
             {holder.name}
             {" · crew "}
             {asset.garrison}
             {rival && ` · guard ${n1(defenceOf(asset))}`}
           </>
-        ) : (
-          "Nobody's"
         )}
       </div>
       {!queued && actions.length > 0 && (
@@ -820,7 +820,7 @@ export function DistrictPanel({
 }) {
   const ctx = makeContext(game);
   const [filter, setFilter] = useState("all");
-  const [sort, setSort] = useState<"value" | "gang">("value");
+  const [sort, setSort] = useState<"value" | "gang" | "type">("value");
   const d = selected ? game.world.districts[selected] : null;
   const list = d
     ? assetIds(game.assets)
@@ -840,16 +840,19 @@ export function DistrictPanel({
       (share[b] ?? 0) - (share[a] ?? 0) ||
       (a < b ? -1 : 1),
   );
+  const byGang = (a: Asset, b: Asset) =>
+    Number(a.holder === null) - Number(b.holder === null) || // street assets last
+    holderName(a).localeCompare(holderName(b)) ||
+    b.points - a.points ||
+    (a.id < b.id ? -1 : 1);
+  const byType = (a: Asset, b: Asset) =>
+    Number(a.kind !== "official") - Number(b.kind !== "official") || // officials first, then buildings
+    b.points - a.points ||
+    (a.id < b.id ? -1 : 1);
   const shown = list
     .filter((a) => active === "all" || (a.holder ?? "street") === active)
     .sort(
-      sort === "gang"
-        ? (a, b) =>
-            Number(a.holder === null) - Number(b.holder === null) || // street assets last
-            holderName(a).localeCompare(holderName(b)) ||
-            b.points - a.points ||
-            (a.id < b.id ? -1 : 1)
-        : (a, b) => b.points - a.points || (a.id < b.id ? -1 : 1),
+      sort === "gang" ? byGang : sort === "type" ? byType : (a, b) => b.points - a.points || (a.id < b.id ? -1 : 1),
     );
 
   return (
@@ -860,14 +863,15 @@ export function DistrictPanel({
         {d && (
           <>
             <p className="asset-meta">
-              {d.trait === "none" ? "Ordinary turf" : d.trait} ·{" "}
-              {ctrl ? (
+              {d.traits
+                .map((t) => (d.traits.length > 1 ? `${TRAIT_LABEL[t.trait].en} ${t.weight}%` : TRAIT_LABEL[t.trait].en))
+                .join(" · ")}
+              {ctrl && (
                 <>
+                  {" · "}
                   <Dot color={game.gangs[ctrl]!.color} />
                   run by {game.gangs[ctrl]!.name}
                 </>
-              ) : (
-                "nobody's turf"
               )}
             </p>
             <ul className="share">
@@ -909,9 +913,14 @@ export function DistrictPanel({
                   );
                 })}
               </select>
-              <select value={sort} onChange={(e) => setSort(e.target.value as "value" | "gang")} aria-label="Sort by">
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as "value" | "gang" | "type")}
+                aria-label="Sort by"
+              >
                 <option value="value">Biggest first</option>
                 <option value="gang">By gang</option>
+                <option value="type">By type</option>
               </select>
             </div>
             {shown.length === 0 && <p className="hint">Nothing held here.</p>}

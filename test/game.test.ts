@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { buildingTypesFor } from "../src/core/game/names";
 import {
   InvalidActionError,
+  TRAIT_INCOME,
+  TRAIT_RECRUIT,
+  blendTraits,
   MERC_TEMPLATES,
   RULES,
   assetsByDistrict,
@@ -672,10 +676,9 @@ describe("mercenaries", () => {
     expect(ms).toHaveLength(RULES.mercCount);
     for (const m of ms) {
       expect(m.employer).toBeNull();
-      expect(m.stats.pow).toBeGreaterThanOrEqual(3);
       for (const v of Object.values(m.stats)) {
-        expect(v).toBeGreaterThanOrEqual(2);
-        expect(v).toBeLessThanOrEqual(10);
+        expect(v).toBeGreaterThanOrEqual(1);
+        expect(v).toBeLessThanOrEqual(20);
       }
       expect(Math.max(...Object.values(m.stats))).toBeGreaterThanOrEqual(7);
     }
@@ -687,8 +690,10 @@ describe("mercenaries", () => {
   });
 
   it("is worth dozens of members", () => {
+    // Pure specialists (pow 1) are worth about one POW step; the fighters are worth dozens.
     for (const m of Object.values(generateGame("worth").mercs))
-      expect(mercStrength(m.stats)).toBeGreaterThanOrEqual(30);
+      expect(mercStrength(m.stats)).toBeGreaterThanOrEqual(RULES.mercStrengthPerPow);
+    expect(Math.max(...MERC_TEMPLATES.map((t) => mercStrength(t.stats)))).toBeGreaterThanOrEqual(30);
   });
 
   it("takes bids above the floor, reserves the credits and refunds them on cancel", () => {
@@ -850,5 +855,54 @@ describe("CEO loans", () => {
       InvalidActionError,
     );
     expect(endDay(paid, idle).ceoLoans).toEqual([]);
+  });
+});
+
+describe("trait balance", () => {
+  const traits = Object.keys(TRAIT_INCOME) as (keyof typeof TRAIT_INCOME)[];
+  const score = (t: keyof typeof TRAIT_INCOME) => 2000 * TRAIT_INCOME[t] + 180 * TRAIT_RECRUIT[t];
+
+  it("has an income and a recruit weight for every trait", () => {
+    expect(Object.keys(TRAIT_RECRUIT).sort()).toEqual([...traits].sort());
+  });
+
+  it("gives every trait a different (income, recruit) pair", () => {
+    const pairs = traits.map((t) => `${TRAIT_INCOME[t]}/${TRAIT_RECRUIT[t]}`);
+    expect(new Set(pairs).size).toBe(traits.length);
+  });
+
+  it("keeps every trait within 15% of the average value", () => {
+    const real = traits.filter((t) => t !== "core");
+    const mean = real.reduce((s, t) => s + score(t), 0) / real.length;
+    for (const t of real) expect(Math.abs(score(t) / mean - 1)).toBeLessThanOrEqual(0.15);
+  });
+
+  it("gives the core no effect and no buildings of its own", () => {
+    expect(TRAIT_INCOME.core).toBe(1);
+    expect(TRAIT_RECRUIT.core).toBe(1);
+    const generic = buildingTypesFor([{ trait: "core", weight: 100 }]);
+    expect(generic.every((b) => b.weight === 1)).toBe(true);
+  });
+
+  it("blends a district's traits by weight", () => {
+    const d = {
+      traits: [
+        { trait: "slums" as const, weight: 50 },
+        { trait: "highrise" as const, weight: 50 },
+      ],
+    };
+    expect(blendTraits(d, TRAIT_INCOME)).toBeCloseTo((0.85 + 1.25) / 2);
+  });
+
+  it("gives trait buildings names no other trait or the generic list uses", () => {
+    const names = new Set<string>();
+    for (const t of traits) {
+      const w = buildingTypesFor([{ trait: t, weight: 100 }]);
+      for (const b of w) {
+        if (b.weight === 1) continue;
+        expect(names.has(b.item.name)).toBe(false);
+        names.add(b.item.name);
+      }
+    }
   });
 });

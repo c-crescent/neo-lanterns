@@ -1,4 +1,4 @@
-import type { DistrictTrait } from "../types";
+import type { DistrictTrait, TraitShare } from "../types";
 
 // Original name tables for gangs, buildings and officials.
 // Colours avoid the neutral UI's black / gold / red.
@@ -37,20 +37,31 @@ const GENERIC: BuildingType[] = [
 ];
 
 const BY_TRAIT: Record<DistrictTrait, BuildingType[]> = {
-  none: [],
-  "black-market": [{ name: "Night Market" }, { name: "Smuggler's Dock" }, { name: "Fixer's Den" }],
-  "data-hub": [{ name: "Server Farm" }, { name: "Net Cafe" }, { name: "Cable Exchange" }],
+  core: [],
+  "black-market": [{ name: "Night Market" }, { name: "Contraband Locker" }, { name: "Fixer's Den" }, { name: "Courier Den", recruiter: true }],
+  "data-hub": [{ name: "Server Farm" }, { name: "Net Cafe" }, { name: "Cable Exchange" }, { name: "Hacker Den", recruiter: true }],
   clinic: [{ name: "Ripperdoc Clinic" }, { name: "Pharmacy" }, { name: "Blood Bank" }],
-  "arms-depot": [{ name: "Armoury" }, { name: "Firing Range" }, { name: "Munitions Store" }],
-  slums: [{ name: "Shanty Block" }, { name: "Fight Pit", recruiter: true }, { name: "Scrap Heap" }],
-  plaza: [{ name: "Corporate Office" }, { name: "Trade Hall" }, { name: "Atrium" }],
-  highrise: [{ name: "Penthouse Tower" }, { name: "Sky Lounge" }, { name: "Private Club" }],
+  "arms-depot": [{ name: "Armoury" }, { name: "Firing Range" }, { name: "Munitions Store" }, { name: "Barracks", recruiter: true }],
+  slums: [{ name: "Shanty Block" }, { name: "Fight Pit", recruiter: true }, { name: "Scrap Heap" }, { name: "Soup Kitchen", recruiter: true }],
+  plaza: [{ name: "Corporate Office" }, { name: "Trade Hall" }, { name: "Atrium" }, { name: "Security Firm", recruiter: true }],
+  highrise: [{ name: "Penthouse Tower" }, { name: "Sky Lounge" }, { name: "Private Club" }, { name: "Bodyguard Agency", recruiter: true }],
   industrial: [{ name: "Factory" }, { name: "Power Plant" }, { name: "Gym", recruiter: true }],
+  docks: [{ name: "Container Terminal" }, { name: "Ferry Pier" }, { name: "Customs House" }],
+  "neon-strip": [{ name: "Casino" }, { name: "Karaoke Lounge" }, { name: "Host Club", recruiter: true }],
+  "old-quarter": [{ name: "Shrine" }, { name: "Tea House" }, { name: "Martial Hall", recruiter: true }],
+  civic: [{ name: "Police Station" }, { name: "Courthouse" }, { name: "Tax Office" }],
+  campus: [{ name: "Lecture Hall" }, { name: "Dorm Block", recruiter: true }, { name: "Library" }],
 };
 
-/** Trait buildings are twice as likely as generic ones. */
-export function buildingTypesFor(trait: DistrictTrait): { item: BuildingType; weight: number }[] {
-  return [...GENERIC.map((item) => ({ item, weight: 1 })), ...BY_TRAIT[trait].map((item) => ({ item, weight: 2 }))];
+/**
+ * Generic buildings weigh 1. A trait's buildings weigh 2 x its share x the number of traits, so a lone
+ * trait gives 2 per building (as before) and a district split three ways still shows all its traits.
+ */
+export function buildingTypesFor(traits: readonly TraitShare[]): { item: BuildingType; weight: number }[] {
+  const out = GENERIC.map((item) => ({ item, weight: 1 }));
+  for (const { trait, weight } of traits)
+    for (const item of BY_TRAIT[trait]) out.push({ item, weight: (2 * weight * traits.length) / 100 });
+  return out;
 }
 
 export const BUILDING_ADJECTIVES = [

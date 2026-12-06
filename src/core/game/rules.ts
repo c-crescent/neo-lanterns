@@ -1,4 +1,4 @@
-import type { Asset, DistrictId, GameState, Gang, GangId, Merc, MercStats, QueuedAction, Truce, World } from "../types";
+import type { Asset, District, DistrictId, DistrictTrait, GameState, Gang, GangId, Merc, MercStats, QueuedAction, Truce, World } from "../types";
 import { RULES, TRAIT_INCOME, TRAIT_RECRUIT } from "./constants";
 
 /** Math.ceil that ignores float noise like 6.000000000000001. */
@@ -88,10 +88,17 @@ export function interestFor(credits: number): number {
 /** Whole credits: members x salary per member, rounded up. */
 export const salaryFor = (members: number) => ceilSafe(members * RULES.salaryPerMember);
 
+/** A district's value from a per-trait table: the average of its traits, weighted by their shares. */
+export function blendTraits(district: Pick<District, "traits">, table: Record<DistrictTrait, number>): number {
+  let sum = 0;
+  for (const { trait, weight } of district.traits) sum += table[trait] * weight;
+  return sum / 100;
+}
+
 export function incomeFor(state: Pick<GameState, "assets" | "control" | "world">, gang: GangId): number {
   let inc = 0;
   for (const d of controlledBy(state.control, gang))
-    inc += RULES.incomePerDistrict * TRAIT_INCOME[state.world.districts[d]!.trait];
+    inc += RULES.incomePerDistrict * blendTraits(state.world.districts[d]!, TRAIT_INCOME);
   for (const id of assetIds(state.assets))
     if (state.assets[id]!.holder === gang) inc += RULES.incomePerPoint * state.assets[id]!.points;
   return inc;
@@ -100,7 +107,7 @@ export function incomeFor(state: Pick<GameState, "assets" | "control" | "world">
 export function recruitsFor(state: Pick<GameState, "assets" | "control" | "world">, gang: GangId): number {
   let r = 0;
   for (const d of controlledBy(state.control, gang))
-    r += RULES.recruitBase * TRAIT_RECRUIT[state.world.districts[d]!.trait];
+    r += RULES.recruitBase * blendTraits(state.world.districts[d]!, TRAIT_RECRUIT);
   for (const id of assetIds(state.assets)) {
     const a = state.assets[id]!;
     if (a.holder !== gang) continue;

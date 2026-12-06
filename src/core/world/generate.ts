@@ -1,5 +1,5 @@
 import { Rng } from "../rng/rng";
-import type { District, DistrictTrait, World } from "../types";
+import type { District, DistrictTrait, TraitShare, World } from "../types";
 import {
   carveHole,
   cellAdjacency,
@@ -27,8 +27,8 @@ export function generateWorld(seed: string, opts: WorldOptions = {}): World {
   return { seed, districts: Object.fromEntries(districts.map((d) => [d.id, d])) };
 }
 
+/** Traits a district can roll. `core` is not here: only the city centre has it. */
 const TRAITS: { item: DistrictTrait; weight: number }[] = [
-  { item: "none", weight: 6 },
   { item: "black-market", weight: 1 },
   { item: "data-hub", weight: 1 },
   { item: "clinic", weight: 1 },
@@ -37,16 +37,79 @@ const TRAITS: { item: DistrictTrait; weight: number }[] = [
   { item: "plaza", weight: 1 },
   { item: "highrise", weight: 1 },
   { item: "industrial", weight: 2 },
+  { item: "docks", weight: 1 },
+  { item: "neon-strip", weight: 1 },
+  { item: "old-quarter", weight: 1 },
+  { item: "civic", weight: 1 },
+  { item: "campus", weight: 1 },
 ];
+
+/** How many traits a district has. */
+const TRAIT_COUNTS: { item: 1 | 2 | 3; weight: number }[] = [
+  { item: 1, weight: 45 },
+  { item: 2, weight: 35 },
+  { item: 3, weight: 20 },
+];
+
+/** Weight splits (whole percents, strongest first) for each trait count. */
+const TRAIT_SPLITS: Record<1 | 2 | 3, { item: number[]; weight: number }[]> = {
+  1: [{ item: [100], weight: 1 }],
+  2: [
+    { item: [70, 30], weight: 1 },
+    { item: [60, 40], weight: 1 },
+    { item: [50, 50], weight: 1 },
+  ],
+  3: [
+    { item: [50, 30, 20], weight: 1 },
+    { item: [40, 30, 30], weight: 1 },
+    { item: [60, 25, 15], weight: 1 },
+  ],
+};
+
+/** 1 to 3 distinct traits with percent weights adding up to 100. */
+function genTraits(rng: Rng): TraitShare[] {
+  const count = rng.weighted(TRAIT_COUNTS);
+  const split = rng.weighted(TRAIT_SPLITS[count]);
+  const pool = TRAITS.slice();
+  return split.map((weight) => {
+    const trait = rng.weighted(pool);
+    pool.splice(
+      pool.findIndex((p) => p.item === trait),
+      1,
+    );
+    return { trait, weight };
+  });
+}
+
+/**
+ * Makes sure every spawnable trait appears in at least one district. Each missing trait takes the place of
+ * a trait that appears most often, in a district that doesn't already have it; the weight stays. If the map
+ * is too small to hold every trait (fewer than 13 trait slots), some stay missing.
+ */
+function ensureAllTraits(districts: District[], rng: Rng): void {
+  const count = new Map<DistrictTrait, number>(TRAITS.map((t) => [t.item, 0]));
+  for (const d of districts) for (const t of d.traits) count.set(t.trait, count.get(t.trait)! + 1);
+  for (const { item: missing } of TRAITS) {
+    if (count.get(missing)! > 0) continue;
+    const slots: { share: TraitShare; n: number }[] = [];
+    for (const d of districts) {
+      if (d.traits.some((t) => t.trait === missing)) continue;
+      for (const share of d.traits) if (count.get(share.trait)! > 1) slots.push({ share, n: count.get(share.trait)! });
+    }
+    if (slots.length === 0) continue;
+    const top = Math.max(...slots.map((c) => c.n));
+    const { share } = rng.pick(slots.filter((c) => c.n === top));
+    count.set(share.trait, count.get(share.trait)! - 1);
+    share.trait = missing;
+    count.set(missing, 1);
+  }
+}
 
 /** Fewest districts a map can have: the centre plus the 8 slots around it. */
 const MIN_DISTRICTS = 9;
 export const CENTER_NAME = "The Core";
-/**
- * Trait table for the city centre. Only `none` for now; edit the weights here to give the centre
- * its own traits. It draws from its own forked stream, so changing this never shifts other districts.
- */
-const CENTER_TRAITS: { item: DistrictTrait; weight: number }[] = [{ item: "none", weight: 1 }];
+/** The city centre always has the `core` trait, which has no effects. */
+const CENTER_TRAITS: TraitShare[] = [{ trait: "core", weight: 100 }];
 
 interface Slot {
   col: number;
@@ -68,6 +131,7 @@ function genDistricts(rng: Rng, count: number): District[] {
   const outer = rng.fork("layout").shuffle(all.filter((t) => !isRing(t)));
   const slots = [...ring, ...outer.slice(0, total - 1 - ring.length)].sort((p, q) => p.row - q.row || p.col - q.col);
 
+  const traitRng = rng.fork("traits");
   const usedNames = new Set<string>([CENTER_NAME]);
   const others: District[] = slots.map((slot, i) => {
     let name: string;
@@ -82,11 +146,10 @@ function genDistricts(rng: Rng, count: number): District[] {
       y: (slot.row + 0.5 + (rng.next() - 0.5) * jitter) / g,
       neighbors: [],
       cell: [],
-      trait: rng.weighted(TRAITS),
+      traits: genTraits(traitRng),
     };
   });
 
-  const centerRng = rng.fork("center");
   const radius = 0.4 / g; // < half the distance to the nearest ring site, even at maximum jitter
   const center: District = {
     id: "d0",
@@ -95,7 +158,7 @@ function genDistricts(rng: Rng, count: number): District[] {
     y: 0.5,
     neighbors: [],
     cell: circlePolygon(0.5, 0.5, radius),
-    trait: centerRng.weighted(CENTER_TRAITS),
+    traits: CENTER_TRAITS.map((t) => ({ ...t })),
     circle: radius,
   };
 
@@ -114,6 +177,8 @@ function genDistricts(rng: Rng, count: number): District[] {
     const dy = c.chord[0][1] - c.chord[1][1];
     adj.push({ a: 0, b: i + 1, len2: dx * dx + dy * dy });
   });
+
+  ensureAllTraits(others, traitRng);
 
   const ds = [center, ...others];
   for (const { a, b } of selectLinks(ds.length, adj, MIN_BORDER / g)) {
