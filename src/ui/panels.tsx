@@ -14,6 +14,15 @@ import {
   controlledBy,
   coreDistrictId,
   defenceOf,
+  UPGRADES,
+  botCap,
+  botPower,
+  botUpkeep,
+  botsOf,
+  botsOn,
+  botsPower,
+  licenceFee,
+  upgradeDef,
   distanceMultiplierFor,
   incomeFor,
   interestFor,
@@ -36,6 +45,7 @@ import {
   type QueuedAction,
 } from "../core";
 import { TRAIT_LABEL } from "./map/art";
+import { UpgradesPanel } from "./upgrades";
 
 export type Dispatch = (action: Parameters<typeof import("../core").step>[1]) => void;
 
@@ -178,6 +188,9 @@ const STAT_INFO: [keyof Merc["stats"], string, string][] = [
   ["ste", "STE", "Stealth: fewer injuries on the job."],
 ];
 
+const botNote = (q: { bots?: string[] }) =>
+  q.bots?.length ? ` + ${q.bots.length} bot${q.bots.length > 1 ? "s" : ""}` : "";
+
 function describe(s: GameState, q: QueuedAction): string {
   if (q.kind === "hire") return `Recruit ${q.members} members`;
   if (q.kind === "bid") return `Bid ¥$${n0(q.credits)} for ${s.mercs[q.merc]!.name}`;
@@ -195,9 +208,15 @@ function describe(s: GameState, q: QueuedAction): string {
       ? `Send ${loan?.members ?? 0} borrowed members back to ${from}`
       : `Keep ${loan?.members ?? 0} members from ${from} and lose the deposit`;
   }
+  if (q.kind === "license") return `License ${upgradeDef(q.upgrade)?.name ?? q.upgrade} (¥$${n0(q.credits)})`;
+  if (q.kind === "refit-bot")
+    return `Fit ${upgradeDef(q.module)?.name ?? q.module} to bot ${q.bot} (¥$${n0(q.credits)})`;
+  if (q.kind === "move-bot") return `Move bot ${q.bot} to ${s.assets[q.to]!.name}`;
   const a = s.assets[q.asset]!;
   const where = `${a.name}, ${s.world.districts[a.district]!.name}`;
   switch (q.kind) {
+    case "build-bot":
+      return `Build a ${upgradeDef(q.model)?.name ?? q.model} at ${where} (¥$${n0(q.credits)})`;
     case "ceo-loan":
       return `Ask ${a.title} for ¥$${n0(ceoLoanFor(a))}`;
     case "ceo-repay":
@@ -205,13 +224,13 @@ function describe(s: GameState, q: QueuedAction): string {
     case "bribe":
       return `Pay off ${where} (¥$${n0(q.credits)})`;
     case "coup":
-      return `Coup against ${where} (${q.members})`;
+      return `Coup against ${where} (${q.members}${botNote(q)})`;
     case "threaten":
       return `Lean on ${where} (${q.members})`;
     case "community":
-      return `Win over the locals at ${where} (${q.members})`;
+      return `Win over the locals at ${where} (${q.members}${botNote(q)})`;
     case "attack":
-      return `Attack ${where} (${q.members})`;
+      return `Attack ${where} (${q.members}${botNote(q)})`;
     case "reduce":
       return `Pull ${q.members} back from ${where}`;
     case "reinforce":
@@ -234,11 +253,15 @@ export function HeaderStats({ game }: { game: GameState }) {
   const income = incomeFor(game, me.id);
   const salary = salaryFor(members + me.pendingHire);
   // interest is paid on what is left after the crew's pay, averaged over its payout interval
-  const left = me.credits + income - salary;
+  const upkeep = botUpkeep(botsOf(game.warbots, me.id));
+  const fees =
+    Object.keys(me.licenses).reduce((n, id) => n + licenceFee(game.assets, me.id, upgradeDef(id)!), 0) /
+    RULES.licenceFeeInterval;
+  const left = me.credits + income - salary - upkeep;
   const interest = interestFor(left) / RULES.savingsInterval;
-  const net = income - salary + interest;
+  const net = income - salary - upkeep - fees + interest;
   const broke = left < 0;
-  const tip = `Take: +${n1(income)} / day\nCrew pay: −${n0(salary)} / day\nSavings interest: +${n1(interest)} / day (${n0(RULES.savingsInterest * 100)}% of what you hold above ¥$${n0(RULES.savingsFloor)}, up to ¥$${n0(RULES.savingsCap)})${broke ? "\nThe stash won't cover the crew's pay: they'll walk." : ""}`;
+  const tip = `Take: +${n1(income)} / day\nCrew pay: −${n0(salary)} / day\n${upkeep > 0 ? `Bot upkeep: −${n0(upkeep)} / day\n` : ""}${fees > 0 ? `Licence fees: −${n1(fees)} / day (averaged)\n` : ""}Savings interest: +${n1(interest)} / day (${n0(RULES.savingsInterest * 100)}% of what you hold above ¥$${n0(RULES.savingsFloor)}, up to ¥$${n0(RULES.savingsCap)})${broke ? "\nThe stash won't cover the crew's pay: they'll walk." : ""}`;
   return (
     <dl className="header-stats">
       <div>
@@ -281,7 +304,10 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
   const [hire, setHire] = useState(10);
   const [mercsOpen, setMercsOpen] = useState(false);
   const [talksOpen, setTalksOpen] = useState(false);
+  const [upgradesOpen, setUpgradesOpen] = useState(false);
   const me = game.gangs[game.player!]!;
+  const myBots = botsOf(game.warbots, me.id).length;
+  const licences = Object.keys(me.licenses).length;
   const need = winThresholds(Object.keys(game.world.districts).length);
   const core = coreDistrictId(game.world);
   const held = controlledBy(game.control, me.id);
@@ -351,6 +377,22 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
         </div>
       </section>
       {mercsOpen && <MercPanel game={game} dispatch={dispatch} onClose={() => setMercsOpen(false)} />}
+
+      <section>
+        <h2>Upgrades</h2>
+        <div className="row">
+          <button
+            title="License weapons, armour, cyberware, bots and more from the corporations."
+            onClick={() => setUpgradesOpen(true)}
+          >
+            Licences &amp; bots
+          </button>
+          <small>
+            {licences} licence{licences === 1 ? "" : "s"} · bots {myBots} / {botCap(game.control, me.id)}
+          </small>
+        </div>
+      </section>
+      {upgradesOpen && <UpgradesPanel game={game} dispatch={dispatch} onClose={() => setUpgradesOpen(false)} />}
 
       <section>
         <h2>Today&apos;s moves ({game.queue.length})</h2>
@@ -660,12 +702,18 @@ function AssetRow({
   const street = holder === null;
   const official = asset.kind === "official";
   const spm = strengthPerMember(ctx, me.id, asset.district);
+  const stationed = botsOn(game.warbots, asset.id);
+  const guard = defenceOf(
+    asset,
+    holder ? botsPower(stationed, holder) : 0,
+    holder ? (ctx.mods[holder.id]?.defence ?? 0) : 0,
+  );
   const suggested = street
     ? official
-      ? Math.ceil((defenceOf(asset) * 1.2 + 1) / spm)
+      ? Math.ceil((guard * 1.2 + 1) / spm)
       : minCommit(ctx, me.id, asset)
     : rival
-      ? Math.ceil((defenceOf(asset) * 1.2 + 1) / spm)
+      ? Math.ceil((guard * 1.2 + 1) / spm)
       : 5;
   const [amount, setAmount] = useState<number | null>(null);
   const [offer, setOffer] = useState<number | null>(null);
@@ -674,19 +722,37 @@ function AssetRow({
   const offerValue = offer ?? minOffer;
   const cost = threatenCost(asset);
   const chance = threatenChance(game.assets, me.id, asset.district);
-  const queued = game.queue.some((q) => "asset" in q && q.asset === asset.id);
+  const queued = game.queue.some((q) => q.kind !== "build-bot" && "asset" in q && q.asset === asset.id);
+  // bots standing in garrisons that have no orders today, strongest first
+  const busyBots = new Set(
+    game.queue.flatMap((q) => (q.kind === "move-bot" ? [q.bot] : "bots" in q && q.bots ? q.bots : [])),
+  );
+  const idleBots = botsOf(game.warbots, me.id)
+    .filter((b) => b.asset !== null && !busyBots.has(b.id))
+    .sort((x, y) => botPower(y, me) - botPower(x, me) || (x.id < y.id ? -1 : 1));
+  const [botCount, setBotCount] = useState(0);
   const idleMercs = Object.keys(game.mercs)
     .sort()
     .map((k) => game.mercs[k]!)
     .filter((m) => m.employer === me.id && !game.queue.some((q) => q.kind === "deploy" && q.merc === m.id));
   const [mercPick, setMercPick] = useState<string | null>(null);
   const merc = idleMercs.find((m) => m.id === mercPick) ?? idleMercs[0];
+  const maxBots = Math.min(idleBots.length, Math.floor(value / RULES.botPilots));
+  const sending = Math.min(botCount, maxBots);
   const go = (k: "community" | "attack" | "coup" | "reinforce" | "reduce") => {
-    dispatch({ type: "queue", action: { kind: k, asset: asset.id, members: value } });
+    const bots = idleBots.slice(0, sending).map((b) => b.id);
+    dispatch({
+      type: "queue",
+      action:
+        k === "reinforce" || k === "reduce"
+          ? { kind: k, asset: asset.id, members: value }
+          : { kind: k, asset: asset.id, members: value, ...(bots.length ? { bots } : {}) },
+    });
     setAmount(null);
   };
   const mult = distanceMultiplierFor(ctx, me.id, asset.district);
-  const strengthTip = `Strength ${n1(value * spm)}${mult > 1 ? ` (×${n1(1 / mult)}, far from your turf)` : ""}`;
+  const sentPower = botsPower(idleBots.slice(0, sending), me);
+  const strengthTip = `Strength ${n1((value + sentPower) * spm)}${mult > 1 ? ` (×${n1(1 / mult)}, far from your turf)` : ""}`;
   const membersInput = (label: string, title?: string) => (
     <NumberField value={value} onChange={setAmount} label={label} title={title} />
   );
@@ -756,6 +822,18 @@ function AssetRow({
       });
     else actions.push({ key: "withdraw", label: "Walk away", run: () => queue({ kind: "withdraw", asset: asset.id }) });
   }
+  if (mine)
+    for (const def of UPGRADES.filter((u) => u.model && me.licenses[u.id] !== undefined)) {
+      const build: QueuedAction = { kind: "build-bot", model: def.id, asset: asset.id, credits: def.model!.cost };
+      const why = validate(game, { type: "queue", action: build });
+      actions.push({
+        key: `build-${def.id}`,
+        label: `Build ${def.name} (¥$${n0(def.model!.cost)})`,
+        title: why ?? `Strength ${def.model!.strength}, upkeep ¥$${n0(def.model!.upkeep)} a day. Arrives tomorrow.`,
+        disabled: why !== null,
+        run: () => queue(build),
+      });
+    }
   if (merc && !mine)
     for (const order of ["bribe", "coup", "threaten", "attack", "community"] as MercOrder[]) {
       const deploy: QueuedAction = { kind: "deploy", merc: merc.id, order, asset: asset.id };
@@ -791,7 +869,9 @@ function AssetRow({
             {holder.name}
             {" · crew "}
             {asset.garrison}
-            {rival && ` · guard ${n1(defenceOf(asset))}`}
+            {stationed.length > 0 &&
+              ` · bots ${stationed.map((b) => upgradeDef(b.model)!.name.replace(" Bot", "")).join(", ")}`}
+            {rival && ` · guard ${n1(guard)}`}
           </>
         )}
       </div>
@@ -806,6 +886,20 @@ function AssetRow({
               {idleMercs.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {(current.key === "community" || current.key === "attack" || current.key === "coup") && maxBots > 0 && (
+            <select
+              value={sending}
+              onChange={(e) => setBotCount(+e.target.value)}
+              aria-label="Bots to send along"
+              title="Each bot needs one member to pilot it."
+            >
+              {Array.from({ length: maxBots + 1 }, (_, i) => (
+                <option key={i} value={i}>
+                  {i === 0 ? "No bots" : `${i} bot${i > 1 ? "s" : ""}`}
                 </option>
               ))}
             </select>

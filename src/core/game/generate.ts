@@ -180,6 +180,7 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
       free: Math.round(RULES.baseMembers / wealth),
       carry: 0,
       pendingHire: 0,
+      licenses: {},
       alive: true,
       eliminatedOnDay: null,
     };
@@ -289,6 +290,8 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
     day: 1,
     assets,
     mercs: genMercs(root.fork("mercs")),
+    warbots: {},
+    nextWarBot: 1,
     gangs,
     relations,
     truces: [],

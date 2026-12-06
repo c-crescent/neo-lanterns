@@ -167,6 +167,30 @@ export const RULES = {
   /** How much of its garrison posture a weary hothead drops (x aggression x weariness). */
   aiLax: 0.9,
   aiPosture: 0.3,
+  // upgrades (the catalog is in upgrades.ts)
+  /** Days between licence fees. A fee that cannot be paid lapses the licence. */
+  licenceFeeInterval: 7,
+  /** Holding a corporation's CEO seat takes this share off its licence prices and fees (it does not stack). */
+  ceoLicenceDiscount: 0.25,
+  /** Ceiling for each summed bonus. */
+  modCaps: { strength: 0.5, defence: 0.5, casualty: 0.5, distance: 0.5, bribe: 0.3, recruits: 0.5, threat: 0.3, knock: 15 },
+  // war bots
+  /** A gang may own this many bots per district it controls. The cap blocks new builds; it never scraps a bot. */
+  botsPerDistrict: 2,
+  /** Bots one gang may order per day. */
+  botBatchMax: 3,
+  /** Members that must be committed per bot sent on an order, and the most bots on a garrison per member stationed there. */
+  botPilots: 1,
+  /** Module slots per bot. */
+  botSlots: 2,
+  // AI upgrades
+  /** From this day an AI gang spends spare credits on licences and bots. */
+  aiUpgradeFrom: 8,
+  /** The share of spare credits it may spend on upgrades a day: base, plus this x patience. */
+  aiUpgradeShare: 0.25,
+  aiUpgradePatience: 0.35,
+  /** Weekly fees may take at most this share of a week's income. */
+  aiFeeShare: 0.4,
   logLimit: 200,
 } as const;
 

@@ -44,6 +44,21 @@ const audit = (s: GameState, where: string) => {
     if (a.holder !== null && (!s.gangs[a.holder] || !s.gangs[a.holder]!.alive))
       note("asset held by dead/unknown gang", `${where} ${a.id}`);
   }
+  const perAsset: Record<string, number> = {};
+  for (const b of Object.values(s.warbots)) {
+    const a = b.asset ? s.assets[b.asset] : undefined;
+    if (!a) note("bot not on an asset", `${where} ${b.id}`);
+    else {
+      if (a.holder !== b.owner) note("bot on an asset its owner does not hold", `${where} ${b.id}`);
+      if (a.garrison < 1) note("bot on a garrison with no ganger", `${where} ${b.id}`);
+      perAsset[a.id] = (perAsset[a.id] ?? 0) + 1;
+    }
+    if (!s.gangs[b.owner]!.alive) note("bot of a dead gang", `${where} ${b.id}`);
+    if (b.modules.length > RULES.botSlots) note("bot has too many modules", `${where} ${b.id}`);
+  }
+  for (const g of Object.values(s.gangs))
+    for (const id of Object.keys(g.licenses))
+      if (!g.alive && id) note("dead gang keeps a licence", `${where} ${g.id}`);
   for (const l of s.loans) {
     if (!s.gangs[l.lender]!.alive || !s.gangs[l.borrower]!.alive) note("loan with dead gang", `${where} ${l.id}`);
   }

@@ -1,9 +1,15 @@
 import { clone } from "../clone";
-import type { GameState, GangId, QueuedAction } from "../types";
+import type { AssetId, GameState, GangId, QueuedAction, WarBotId } from "../types";
 import { RULES } from "./constants";
 import { endDay } from "./resolve";
+import { upgradeDef } from "./upgrades";
 import {
   activeTruce,
+  botCap,
+  botsOf,
+  botsOn,
+  licenceBlock,
+  licencePrice,
   isCeo,
   loanTerms,
   makeContext,
@@ -85,12 +91,25 @@ export function validate(s: GameState, act: Action): string | null {
       : null;
   }
   if (q.kind === "deploy") return validateDeploy(s, me.id, q);
+  if (q.kind === "license") {
+    const def = upgradeDef(q.upgrade);
+    const block = licenceBlock(me, def);
+    if (block) return block;
+    if (s.queue.some((x) => x.kind === "license" && x.upgrade === q.upgrade)) return "Already queued";
+    const price = licencePrice(s.assets, me.id, def!);
+    if (q.credits !== price) return `The licence costs ¥$${price}`;
+    return q.credits <= me.credits ? null : "Not enough ¥$";
+  }
+  if (q.kind === "build-bot") return validateBuild(s, me.id, q);
+  if (q.kind === "refit-bot") return validateRefit(s, me.id, q);
+  if (q.kind === "move-bot") return validateMove(s, me.id, q);
   const asset = s.assets[q.asset];
   if (!asset) return "No such asset";
   if (s.queue.some((x) => x.kind === q.kind && "asset" in x && x.asset === q.asset)) return "Already queued";
   if (q.kind === "withdraw") {
     if (isCeo(asset)) return "You cannot walk away from a CEO";
-    return asset.holder === me.id ? null : "You do not hold that";
+    if (asset.holder !== me.id) return "You do not hold that";
+    return botsAfter(s, asset.id) > 0 ? "Move the bots out first" : null;
   }
   if (q.kind === "ceo-loan") {
     if (!isCeo(asset)) return "Only a CEO can lend";
@@ -110,15 +129,22 @@ export function validate(s: GameState, act: Action): string | null {
     if (asset.holder !== null && !s.gangs[asset.holder]!.alive) return "That gang is gone";
     if (!Number.isInteger(q.credits) || q.credits < 1) return "Offer at least ¥$1";
     if (q.credits > me.credits) return "Not enough ¥$";
-    const need = minBribe(makeContext(s), asset);
+    const need = minBribe(makeContext(s), asset, me.id);
     return q.credits >= need ? null : `Needs an offer of at least ¥$${need}`;
   }
   if (!Number.isInteger(q.members) || q.members < 1) return "Commit at least 1 member";
   if (q.kind === "reduce") {
     if (asset.holder !== me.id) return "You do not hold that";
-    return q.members <= asset.garrison - 1 ? null : "A garrison keeps at least 1 member";
+    if (q.members > asset.garrison - 1) return "A garrison keeps at least 1 member";
+    return botsAfter(s, asset.id) * RULES.botPilots <= gangersAfter(s, asset.id) - q.members
+      ? null
+      : "Its bots need their pilots: move them out first";
   }
   if (q.members > me.free) return "Not enough free members";
+  if ((q.kind === "community" || q.kind === "attack" || q.kind === "coup") && q.bots?.length) {
+    const bad = validateBots(s, me.id, q.bots, q.members);
+    if (bad) return bad;
+  }
   switch (q.kind) {
     case "community": {
       if (asset.kind !== "building") return "Community works on buildings";
@@ -144,6 +170,91 @@ export function validate(s: GameState, act: Action): string | null {
     case "reinforce":
       return asset.holder === me.id ? null : "You do not hold that";
   }
+}
+
+// ---- war bots
+
+/** Bots (by id) already spoken for in today's queue: sent on an order, moved or refitted. */
+function busyBots(s: GameState): Set<WarBotId> {
+  const busy = new Set<WarBotId>();
+  for (const x of s.queue) {
+    if ((x.kind === "community" || x.kind === "attack" || x.kind === "coup") && x.bots) x.bots.forEach((b) => busy.add(b));
+    if (x.kind === "move-bot") busy.add(x.bot);
+  }
+  return busy;
+}
+
+/** Bots that will be on an asset once today's queued builds, moves and sorties are done. */
+function botsAfter(s: GameState, asset: AssetId): number {
+  const busy = busyBots(s);
+  let n = botsOn(s.warbots, asset).filter((b) => !busy.has(b.id)).length;
+  for (const x of s.queue) {
+    if (x.kind === "build-bot" && x.asset === asset) n++;
+    if (x.kind === "move-bot" && x.to === asset) n++;
+  }
+  return n;
+}
+
+/** Members that will be stationed on an asset after today's queued reductions. */
+function gangersAfter(s: GameState, asset: AssetId): number {
+  let n = s.assets[asset]!.garrison;
+  for (const x of s.queue) if (x.kind === "reduce" && x.asset === asset) n -= x.members;
+  return n;
+}
+
+/** Bots sent along on an order: owned, stationed, not already busy, and one pilot each among the members committed. */
+function validateBots(s: GameState, me: GangId, bots: readonly WarBotId[], members: number): string | null {
+  if (new Set(bots).size !== bots.length) return "A bot can go only once";
+  if (bots.length * RULES.botPilots > members) return `Each bot needs ${RULES.botPilots} member(s) to pilot it`;
+  const busy = busyBots(s);
+  for (const id of bots) {
+    const b = s.warbots[id];
+    if (!b || b.owner !== me || b.asset === null) return "No such bot";
+    if (busy.has(id)) return "That bot already has orders today";
+  }
+  return null;
+}
+
+function validateBuild(s: GameState, me: GangId, q: Extract<QueuedAction, { kind: "build-bot" }>): string | null {
+  const gang = s.gangs[me]!;
+  const model = upgradeDef(q.model)?.model;
+  if (!model) return "That is not a bot model";
+  if (gang.licenses[q.model] === undefined) return "License that model first";
+  const asset = s.assets[q.asset];
+  if (!asset || asset.holder !== me) return "You do not hold that";
+  if (asset.garrison < 1) return "A bot needs a ganger on the asset";
+  const queued = s.queue.filter((x) => x.kind === "build-bot").length;
+  if (queued >= RULES.botBatchMax) return `You can order ${RULES.botBatchMax} bots a day`;
+  if (botsOf(s.warbots, me).length + queued >= botCap(s.control, me)) return "You are at your bot limit: hold more districts";
+  if ((botsAfter(s, asset.id) + 1) * RULES.botPilots > gangersAfter(s, asset.id)) return "That garrison has no pilot for another bot";
+  if (q.credits !== model.cost) return `The bot costs ¥$${model.cost}`;
+  return q.credits <= gang.credits ? null : "Not enough ¥$";
+}
+
+function validateRefit(s: GameState, me: GangId, q: Extract<QueuedAction, { kind: "refit-bot" }>): string | null {
+  const gang = s.gangs[me]!;
+  const bot = s.warbots[q.bot];
+  if (!bot || bot.owner !== me) return "No such bot";
+  const mod = upgradeDef(q.module)?.module;
+  if (!mod) return "That is not a bot module";
+  if (gang.licenses[q.module] === undefined) return "License that module first";
+  const queued = s.queue.filter((x) => x.kind === "refit-bot" && x.bot === q.bot);
+  if (bot.modules.includes(q.module) || queued.some((x) => x.kind === "refit-bot" && x.module === q.module))
+    return "That bot already has it";
+  if (bot.modules.length + queued.length >= RULES.botSlots) return "That bot has no free slot";
+  if (q.credits !== mod.cost) return `The module costs ¥$${mod.cost}`;
+  return q.credits <= gang.credits ? null : "Not enough ¥$";
+}
+
+function validateMove(s: GameState, me: GangId, q: Extract<QueuedAction, { kind: "move-bot" }>): string | null {
+  const bot = s.warbots[q.bot];
+  if (!bot || bot.owner !== me || bot.asset === null) return "No such bot";
+  if (busyBots(s).has(q.bot)) return "That bot already has orders today";
+  const to = s.assets[q.to];
+  if (!to || to.holder !== me) return "You do not hold that";
+  if (to.id === bot.asset) return "It is already there";
+  if (to.garrison < 1) return "A bot needs a ganger on the asset";
+  return (botsAfter(s, to.id) + 1) * RULES.botPilots <= gangersAfter(s, to.id) ? null : "That garrison has no pilot for another bot";
 }
 
 /** Why a merc cannot be sent on this order, or null. The merc works alone: no members or credits are needed. */

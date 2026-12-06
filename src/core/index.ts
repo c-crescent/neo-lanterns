@@ -4,6 +4,7 @@ export * from "./world/generate";
 export * from "./game/constants";
 export * from "./game/generate";
 export * from "./game/mercs";
+export * from "./game/upgrades";
 export * from "./game/rules";
 export * from "./game/actions";
 export * from "./game/ai";

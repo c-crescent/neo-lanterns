@@ -10,7 +10,7 @@ describe("bot harness", () => {
 
   it("makes the bots use the main systems (rare orders are checked by `npm run balance`)", () => {
     const r = runBalance(Array.from({ length: 6 }, (_, i) => `use-${i}`));
-    const rare = ["withdraw", "reduce", "forfeit", "borrow", "return"];
+    const rare = ["withdraw", "reduce", "forfeit", "borrow", "return", "move-bot", "refit-bot"];
     expect(r.unusedOrders.filter((k) => !rare.includes(k))).toEqual([]);
     expect(r.outcomes["truce agreed"]).toBeGreaterThan(0);
   });

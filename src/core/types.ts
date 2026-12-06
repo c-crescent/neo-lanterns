@@ -120,13 +120,39 @@ export interface Gang {
   carry: number;
   /** Members hired today, free from tomorrow. */
   pendingHire: number;
+  /** Upgrade licences held: upgrade id to the day its next fee falls due. */
+  licenses: Record<UpgradeId, number>;
   alive: boolean;
   eliminatedOnDay: number | null;
 }
 
+export type UpgradeId = string;
+export type WarBotId = string;
+
+/** A war bot: bought with credits, garrisoned on an asset next to at least one ganger, or sent along with members. */
+export interface WarBot {
+  id: WarBotId;
+  owner: GangId;
+  /** The model's upgrade id. */
+  model: UpgradeId;
+  /** Installed modules (at most `RULES.botSlots`). */
+  modules: UpgradeId[];
+  /** The asset it is stationed on. Null only inside a day's resolution, while it is out on an order. */
+  asset: AssetId | null;
+}
+
 /** What a gang can queue for the day. `members` is the strength committed (hire: members to buy). */
 export type QueuedAction =
-  | { kind: "community" | "attack" | "coup" | "threaten" | "reinforce"; asset: AssetId; members: number }
+  | { kind: "community" | "attack" | "coup"; asset: AssetId; members: number; bots?: WarBotId[] }
+  | { kind: "threaten" | "reinforce"; asset: AssetId; members: number }
+  /** Buy a licence for an upgrade. `credits` is the price (see `licencePrice`), reserved now; it takes effect tomorrow. */
+  | { kind: "license"; upgrade: UpgradeId; credits: number }
+  /** Build a war bot into the garrison of an asset you hold. `credits` is the model's cost; the bot arrives tomorrow. */
+  | { kind: "build-bot"; model: UpgradeId; asset: AssetId; credits: number }
+  /** Install a licensed module on a bot. `credits` is the module's cost. */
+  | { kind: "refit-bot"; bot: WarBotId; module: UpgradeId; credits: number }
+  /** Move a bot to another asset you hold. */
+  | { kind: "move-bot"; bot: WarBotId; to: AssetId }
   /** Officials only: `credits` is the offer. The highest offer wins; a held official needs more than its loyalty. */
   | { kind: "bribe"; asset: AssetId; credits: number }
   /** Sealed bid for a merc's service tomorrow. The credits are reserved; the highest bid wins, the rest are refunded. */
@@ -205,6 +231,9 @@ export interface GameState {
   day: number;
   assets: Record<AssetId, Asset>;
   mercs: Record<MercId, Merc>;
+  warbots: Record<WarBotId, WarBot>;
+  /** Next war bot number, so ids never repeat. */
+  nextWarBot: number;
   gangs: Record<GangId, Gang>;
   /** `relations[a][b]`: how gang `a` regards gang `b`, 0 to 100. Not mirrored. It drops when `b` targets `a`'s assets. */
   relations: Record<GangId, Record<GangId, number>>;

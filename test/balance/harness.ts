@@ -27,6 +27,10 @@ export const ORDER_KINDS: QueuedAction["kind"][] = [
   "forfeit",
   "ceo-loan",
   "ceo-repay",
+  "license",
+  "build-bot",
+  "refit-bot",
+  "move-bot",
 ];
 
 export interface BotGame {
@@ -58,6 +62,11 @@ export const OUTCOMES: Record<string, RegExp> = {
   "ceo interest": /interest to/,
   desertion: /could not pay its crew/,
   withdrawal: /pulled out of/,
+  "licence bought": / licensed .* from /,
+  "licence lapsed": /licence lapsed/,
+  "bot fielded": /fielded a /,
+  "bots lost with asset": /war bot\(s\) were lost with/,
+  "bots scrapped": /war bots: \d+ were scrapped|nowhere to go home/,
 };
 
 /** Play one game with every gang driven by the AI. `planner` can be swapped to test another bot. */

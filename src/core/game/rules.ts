@@ -1,5 +1,6 @@
-import type { Asset, District, DistrictId, DistrictTrait, GameState, Gang, GangId, Merc, MercStats, QueuedAction, Truce, World } from "../types";
+import type { Asset, District, DistrictId, DistrictTrait, GameState, Gang, GangId, Merc, MercStats, QueuedAction, Truce, UpgradeId, WarBot, World } from "../types";
 import { RULES, TRAIT_INCOME, TRAIT_RECRUIT } from "./constants";
+import { modsFor, upgradeDef, type Mods, type UpgradeDef } from "./upgrades";
 
 /** Math.ceil that ignores float noise like 6.000000000000001. */
 export const ceilSafe = (x: number) => Math.ceil(x - 1e-9);
@@ -104,7 +105,7 @@ export function incomeFor(state: Pick<GameState, "assets" | "control" | "world">
   return inc;
 }
 
-export function recruitsFor(state: Pick<GameState, "assets" | "control" | "world">, gang: GangId): number {
+export function recruitsFor(state: Pick<GameState, "assets" | "control" | "world" | "gangs">, gang: GangId): number {
   let r = 0;
   for (const d of controlledBy(state.control, gang))
     r += RULES.recruitBase * blendTraits(state.world.districts[d]!, TRAIT_RECRUIT);
@@ -114,7 +115,7 @@ export function recruitsFor(state: Pick<GameState, "assets" | "control" | "world
     if (a.recruiter) r += RULES.recruiterYield;
     if (a.hq) r += RULES.hqRecruit;
   }
-  return r;
+  return r * (1 + modsFor(state.gangs[gang]!).recruits);
 }
 
 /**
@@ -139,12 +140,16 @@ export interface DayContext {
   officials: Record<GangId, Record<DistrictId, number>>;
   /** The city centre, whose officials cost more to bribe. */
   core: DistrictId;
+  /** Each gang's upgrade bonuses. */
+  mods: Record<GangId, Mods>;
 }
 
 export function makeContext(state: Pick<GameState, "assets" | "control" | "world" | "gangs">): DayContext {
   const hops: DayContext["hops"] = {};
   const officials: DayContext["officials"] = {};
+  const mods: DayContext["mods"] = {};
   for (const g of gangIds(state.gangs)) {
+    mods[g] = modsFor(state.gangs[g]!);
     const src = controlledBy(state.control, g);
     hops[g] = src.length ? hopsFrom(state.world, src) : null;
     officials[g] = {};
@@ -154,16 +159,13 @@ export function makeContext(state: Pick<GameState, "assets" | "control" | "world
     if (a.kind === "official" && a.holder)
       officials[a.holder]![a.district] = (officials[a.holder]![a.district] ?? 0) + 1;
   }
-  return { hops, officials, core: coreDistrictId(state.world) };
+  return { hops, officials, core: coreDistrictId(state.world), mods };
 }
 
 /** Each committed member counts for this much strength in a district: official boost over distance multiplier. */
 export function strengthPerMember(ctx: DayContext, gang: GangId, district: DistrictId): number {
-  const h = ctx.hops[gang]?.[district];
-  const mult =
-    h === undefined || h === Infinity ? RULES.distanceMultiplier[3]! : RULES.distanceMultiplier[Math.min(h, 3)]!;
   const boost = 1 + Math.min(RULES.officialBoostCap, RULES.officialBoost * (ctx.officials[gang]?.[district] ?? 0));
-  return boost / mult;
+  return (boost * (1 + (ctx.mods[gang]?.strength ?? 0))) / distanceMultiplierFor(ctx, gang, district);
 }
 
 /** Strength needed to build community in a street building: proportional to its points. */
@@ -180,9 +182,14 @@ export function bribePrice(ctx: Pick<DayContext, "core">, asset: Asset): number 
   return ceilSafe(RULES.bribeCredits * mult * asset.points);
 }
 
+/** What a gang pays for a bribe on a street official: the price, less its cyberware discount. */
+export function bribeCostFor(ctx: Pick<DayContext, "core" | "mods">, asset: Asset, gang: GangId): number {
+  return ceilSafe(bribePrice(ctx, asset) * (1 - (ctx.mods?.[gang]?.bribe ?? 0)));
+}
+
 /** Smallest bribe that works: the price on the street, more than the holder paid on a held official. */
-export function minBribe(ctx: Pick<DayContext, "core">, asset: Asset): number {
-  const price = bribePrice(ctx, asset);
+export function minBribe(ctx: Pick<DayContext, "core"> & Partial<Pick<DayContext, "mods">>, asset: Asset, gang?: GangId): number {
+  const price = gang && ctx.mods ? bribeCostFor({ core: ctx.core, mods: ctx.mods }, asset, gang) : bribePrice(ctx, asset);
   return asset.holder === null ? price : Math.max(price, asset.loyalty + 1);
 }
 
@@ -190,14 +197,21 @@ export function minBribe(ctx: Pick<DayContext, "core">, asset: Asset): number {
 export const threatenCost = (asset: Asset): number => Math.max(1, ceilSafe(RULES.threatenRate * asset.points));
 
 /** Chance a threat works: the gang's share of the district's points, capped. */
-export function threatenChance(assets: Record<string, Asset>, gang: GangId, district: DistrictId): number {
+export function threatenChance(assets: Record<string, Asset>, gang: GangId, district: DistrictId, bonus = 0): number {
   const pts = pointsHeld(assetsByDistrict(assets)[district], gang);
-  return Math.min(RULES.threatenMaxChance, pts / RULES.poolPoints);
+  return Math.min(RULES.threatenMaxChance, pts / RULES.poolPoints + bonus);
 }
 
-/** What an attacker has to beat: base strength plus garrison, doubled for an HQ building. */
-export function defenceOf(asset: Asset): number {
-  return (asset.garrison + RULES.defenceBase * asset.points) * (asset.hq ? RULES.hqDefenceMultiplier : 1);
+/**
+ * What an attacker has to beat: base strength plus garrison plus the strength of the bots stationed there,
+ * times the holder's armour bonus, doubled for an HQ building.
+ */
+export function defenceOf(asset: Asset, botPower = 0, armour = 0): number {
+  return (
+    (asset.garrison + RULES.defenceBase * asset.points + botPower) *
+    (1 + armour) *
+    (asset.hq ? RULES.hqDefenceMultiplier : 1)
+  );
 }
 
 /** Members lost for a loss rate, rounded up, at least 1 when anyone is involved. */
@@ -208,8 +222,87 @@ export function casualties(rate: number, members: number): number {
 /** The distance multiplier alone (1 in your own districts, up to 4 far away). */
 export function distanceMultiplierFor(ctx: DayContext, gang: GangId, district: DistrictId): number {
   const h = ctx.hops[gang]?.[district];
-  return h === undefined || h === Infinity ? RULES.distanceMultiplier[3]! : RULES.distanceMultiplier[Math.min(h, 3)]!;
+  const base =
+    h === undefined || h === Infinity ? RULES.distanceMultiplier[3]! : RULES.distanceMultiplier[Math.min(h, 3)]!;
+  return 1 + (base - 1) * (1 - (ctx.mods?.[gang]?.distance ?? 0)); // vehicles shorten the trip, never below 1
 }
+
+// ---- upgrades and war bots
+
+/** Whether `gang` holds a CEO seat of this corporation (its licences are cheaper). */
+export function holdsCeoOf(assets: Record<string, Asset>, gang: GangId, corp: string): boolean {
+  return assetIds(assets).some((id) => {
+    const a = assets[id]!;
+    return a.holder === gang && isCeo(a) && a.title === `${corp} CEO`;
+  });
+}
+
+const discounted = (assets: Record<string, Asset>, gang: GangId, def: UpgradeDef, amount: number): number =>
+  ceilSafe(amount * (holdsCeoOf(assets, gang, def.corp) ? 1 - RULES.ceoLicenceDiscount : 1));
+
+/** What a gang pays today to license an upgrade. */
+export const licencePrice = (assets: Record<string, Asset>, gang: GangId, def: UpgradeDef): number =>
+  discounted(assets, gang, def, def.price);
+
+/** What a gang pays each week to keep a licence. */
+export const licenceFee = (assets: Record<string, Asset>, gang: GangId, def: UpgradeDef): number =>
+  discounted(assets, gang, def, def.fee);
+
+/** Why a gang cannot license an upgrade (ignoring credits), or null. `pending` are upgrades already queued today. */
+export function licenceBlock(gang: Pick<Gang, "licenses">, def: UpgradeDef | undefined): string | null {
+  if (!def) return "No such upgrade";
+  if (gang.licenses[def.id] !== undefined) return "You already hold that licence";
+  if (def.requires && gang.licenses[def.requires] === undefined)
+    return `Needs ${upgradeDef(def.requires)?.name ?? def.requires} first`;
+  return null;
+}
+
+export const botIds = (bots: Record<string, WarBot>) => Object.keys(bots).sort();
+
+/** A gang's bots, sorted by id. */
+export const botsOf = (bots: Record<string, WarBot>, gang: GangId): WarBot[] =>
+  botIds(bots)
+    .map((id) => bots[id]!)
+    .filter((b) => b.owner === gang);
+
+/** Bots stationed on an asset, sorted by id. */
+export const botsOn = (bots: Record<string, WarBot>, asset: string): WarBot[] =>
+  botIds(bots)
+    .map((id) => bots[id]!)
+    .filter((b) => b.asset === asset);
+
+/** Installed modules count only while their licence is held. */
+const activeModules = (bot: WarBot, gang: Pick<Gang, "licenses">): UpgradeDef[] =>
+  bot.modules.filter((m) => gang.licenses[m] !== undefined).map((m) => upgradeDef(m)!);
+
+/** A bot's strength, in members: its model plus the bonus of its modules. */
+export function botPower(bot: WarBot, gang: Pick<Gang, "licenses">): number {
+  const model = upgradeDef(bot.model)?.model;
+  if (!model) return 0;
+  return model.strength * (1 + activeModules(bot, gang).reduce((s, m) => s + (m.module?.strength ?? 0), 0));
+}
+
+/** Chance this bot is destroyed in a fight with loss rate `rate`: modules cut it. */
+export function botLossChance(bot: WarBot, gang: Pick<Gang, "licenses">, rate: number): number {
+  const cut = activeModules(bot, gang).reduce((s, m) => s + (m.module?.survive ?? 0), 0);
+  return Math.max(0, Math.min(1, rate * (1 - Math.min(0.9, cut))));
+}
+
+/** The total strength of some bots. */
+export const botsPower = (bots: readonly WarBot[], gang: Pick<Gang, "licenses">): number =>
+  bots.reduce((s, b) => s + botPower(b, gang), 0);
+
+/** The most bots a gang can own: per district it controls. It only blocks new builds. */
+export const botCap = (control: Record<DistrictId, GangId | null>, gang: GangId): number =>
+  RULES.botsPerDistrict * controlledBy(control, gang).length;
+
+/** What a gang's bots cost to keep each day. */
+export const botUpkeep = (bots: readonly WarBot[]): number =>
+  bots.reduce((s, b) => s + (upgradeDef(b.model)?.model?.upkeep ?? 0), 0);
+
+/** The upgrade ids a gang could license right now (not held, prerequisite met). */
+export const licensable = (gang: Pick<Gang, "licenses">, ids: readonly UpgradeId[]): UpgradeId[] =>
+  ids.filter((id) => licenceBlock(gang, upgradeDef(id)) === null);
 
 // ---- mercenaries
 
@@ -311,7 +404,12 @@ export function reservation(a: QueuedAction): { members: number; credits: number
     case "hire":
       return { members: 0, credits: a.members * RULES.hireCost };
     case "ceo-loan":
+    case "move-bot":
       return { members: 0, credits: 0 };
+    case "license":
+    case "build-bot":
+    case "refit-bot":
+      return { members: 0, credits: a.credits };
     case "ceo-repay":
     case "bribe":
     case "bid":

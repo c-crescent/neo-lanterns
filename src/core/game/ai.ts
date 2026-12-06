@@ -1,9 +1,19 @@
 import type { Rng } from "../rng/rng";
-import type { Asset, GameState, Gang, QueuedAction } from "../types";
+import type { Asset, GameState, Gang, QueuedAction, WarBot, WarBotId } from "../types";
 import { RULES } from "./constants";
+import { UPGRADES, upgradeDef, type UpgradeCategory } from "./upgrades";
 import {
   activeTruce,
   assetIds,
+  botCap,
+  botPower,
+  botsOf,
+  botsOn,
+  botsPower,
+  incomeFor,
+  licenceBlock,
+  licenceFee,
+  licencePrice,
   assetsByDistrict,
   ceilSafe,
   defenceOf,
@@ -71,6 +81,15 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     (o) => s.control[ctx.core] === o && controlledBy(s.control, o).length >= need - RULES.aiRunawayGap,
   );
 
+  /** What an attacker must beat on `a`, as anyone can see it: garrison, bots stationed there and the holder's armour. */
+  const guard = (a: Asset): number => {
+    const holder = a.holder ? s.gangs[a.holder] : undefined;
+    return defenceOf(
+      a,
+      holder ? botsPower(botsOn(s.warbots, a.id), holder) : 0,
+      a.holder ? (ctx.mods[a.holder]?.defence ?? 0) : 0,
+    );
+  };
   const driven = strike || runaway !== undefined;
   const drive = flush ? Math.max(aggr, RULES.aiFlushDrive) : driven ? Math.max(aggr, 0.7) : aggr; // a gang that sees its chance fights like a hothead
 
@@ -152,6 +171,77 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     }
   }
 
+  // upgrades: after the opening weeks, a share of the spare credits goes to licences, bots and their modules
+  const myBots = botsOf(s.warbots, g.id);
+  const plannedBuilds: Record<string, number> = {};
+  let builds = 0;
+  if (s.day >= RULES.aiUpgradeFrom && spare > 0) {
+    let budget = spare * (RULES.aiUpgradeShare + RULES.aiUpgradePatience * patience);
+    const weekly = incomeFor(s, g.id) * RULES.licenceFeeInterval;
+    let fees = 0;
+    for (const id of Object.keys(g.licenses).sort()) fees += licenceFee(s.assets, g.id, upgradeDef(id)!);
+    const hasModel = Object.keys(g.licenses).some((id) => upgradeDef(id)?.model);
+    const want: Record<UpgradeCategory, number> = {
+      weapons: 1 + aggr,
+      grenades: 0.6 + 0.8 * aggr,
+      vehicles: 0.7 + 0.5 * aggr,
+      // bots are the big new system: until it fields a model, a gang wants one badly (modules follow cheaply)
+      "war-bots": hasModel ? 1 + 0.5 * aggr : 4 + aggr,
+      armour: 1.3 - 0.8 * aggr,
+      cyberware: 0.6 + 0.6 * patience,
+    };
+    // one new licence a day, the best value that the fees leave room for
+    const pick = UPGRADES.map((d) => ({ d, price: licencePrice(s.assets, g.id, d), fee: licenceFee(s.assets, g.id, d) }))
+      .filter(
+        (c) =>
+          licenceBlock(g, c.d) === null &&
+          // a module is useless without a bot to fit it to
+          (!c.d.module || hasModel) &&
+          c.price <= budget &&
+          fees + c.fee <= weekly * RULES.aiFeeShare,
+      )
+      .sort((x, y) => want[y.d.category] / y.price - want[x.d.category] / x.price || (x.d.id < y.d.id ? -1 : 1))[0];
+    if (pick) {
+      out.push({ kind: "license", upgrade: pick.d.id, credits: pick.price });
+      budget -= pick.price;
+      spare -= pick.price;
+    }
+    // bots: the best model it holds, into its HQ and biggest garrisons, while under the cap
+    const model = UPGRADES.filter((d) => d.model && g.licenses[d.id] !== undefined).sort(
+      (x, y) => y.model!.strength - x.model!.strength,
+    )[0];
+    if (model) {
+      const room = (a: Asset) => (botsOn(s.warbots, a.id).length + (plannedBuilds[a.id] ?? 0) + 1) * RULES.botPilots <= a.garrison;
+      const homes = all
+        .filter((a) => a.holder === g.id && a.garrison >= 1)
+        .sort((x, y) => Number(y.hq) - Number(x.hq) || y.points - x.points || (x.id < y.id ? -1 : 1));
+      const cap = botCap(s.control, g.id);
+      const batch = Math.min(RULES.botBatchMax, 1 + Math.floor(drive * 2));
+      while (builds < batch && myBots.length + builds < cap && model.model!.cost <= budget) {
+        const home = homes.find(room);
+        if (!home) break;
+        out.push({ kind: "build-bot", model: model.id, asset: home.id, credits: model.model!.cost });
+        plannedBuilds[home.id] = (plannedBuilds[home.id] ?? 0) + 1;
+        builds++;
+        budget -= model.model!.cost;
+        spare -= model.model!.cost;
+      }
+    }
+    // modules: one refit a day on the bot that has a free slot
+    const fitted = new Set<WarBotId>();
+    for (const bot of myBots) {
+      if (fitted.size >= 1 || bot.modules.length >= RULES.botSlots) continue;
+      const mod = UPGRADES.filter(
+        (d) => d.module && g.licenses[d.id] !== undefined && !bot.modules.includes(d.id) && d.module.cost <= budget,
+      ).sort((x, y) => y.module!.strength + y.module!.survive - (x.module!.strength + x.module!.survive))[0];
+      if (!mod) continue;
+      out.push({ kind: "refit-bot", bot: bot.id, module: mod.id, credits: mod.module!.cost });
+      fitted.add(bot.id);
+      budget -= mod.module!.cost;
+      spare -= mod.module!.cost;
+    }
+  }
+
   // hire
   const hireCap = Math.round(25 + drive * 40);
   if (spare > 0 && free < hireCap) {
@@ -186,13 +276,13 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
           if (mercBribeOffer(m.stats) >= mercBribeNeed(minBribe(ctx, a), m.stats))
             take(a.points * 1.2, { kind: "deploy", merc: id, order: "bribe", asset: a.id });
           const tec = m.stats.tec * RULES.mercTecKill;
-          if (power > defenceOf({ ...a, garrison: Math.max(0, a.garrison - tec) }) * 1.15)
+          if (power > guard({ ...a, garrison: Math.max(0, a.garrison - tec) }) * 1.15)
             take(a.points, { kind: "deploy", merc: id, order: "coup", asset: a.id });
         } else if (a.holder === null && power > communityPrice(a) * 1.1) {
           take(a.points * 0.9, { kind: "deploy", merc: id, order: "community", asset: a.id });
         } else if (a.holder !== null) {
           const tec = m.stats.tec * RULES.mercTecKill;
-          if (power > defenceOf({ ...a, garrison: Math.max(0, a.garrison - tec) }) * 1.15)
+          if (power > guard({ ...a, garrison: Math.max(0, a.garrison - tec) }) * 1.15)
             take(a.points * 1.3, { kind: "deploy", merc: id, order: "attack", asset: a.id });
         }
       }
@@ -215,10 +305,12 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     // (a gang about to strike frees crews from its garrisons to do it with)
     const slack = driven ? 0.8 : 1.5;
     if (free < (driven ? 60 : 10) && a.garrison > (driven ? want * 1.2 : want * 2.5) + 3 && !a.hq) {
-      out.push({ kind: "reduce", asset: a.id, members: a.garrison - Math.ceil(want * slack) });
+      const keep = Math.max(1, (botsOn(s.warbots, a.id).length + (plannedBuilds[a.id] ?? 0)) * RULES.botPilots);
+      const out_ = Math.min(a.garrison - Math.ceil(want * slack), a.garrison - keep);
+      if (out_ > 0) out.push({ kind: "reduce", asset: a.id, members: out_ });
       continue;
     }
-    if (!a.hq && !isCeo(a) && a.points < 12 && a.garrison >= 4 && a.points / a.garrison < 2) {
+    if (!a.hq && !isCeo(a) && !botsOn(s.warbots, a.id).length && !plannedBuilds[a.id] && a.points < 12 && a.garrison >= 4 && a.points / a.garrison < 2) {
       out.push({ kind: "withdraw", asset: a.id });
       continue;
     }
@@ -262,17 +354,40 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
           distanceMultiplierFor(ctx, g.id, a.district) <= 2,
       )
       .map((a) => {
-        const raw = ceilSafe((defenceOf(a) * margin + 1) / strengthPerMember(ctx, g.id, a.district));
-        return { a, raw, util: (a.points / raw) * (a.holder === runaway ? RULES.aiRunawayFocus : 1) };
+        const need = (guard(a) * margin + 1) / strengthPerMember(ctx, g.id, a.district); // in members
+        const raw = ceilSafe(need);
+        return { a, need, raw, util: (a.points / raw) * (a.holder === runaway ? RULES.aiRunawayFocus : 1) };
       })
       .sort((x, y) => y.util - x.util || (x.a.id < y.a.id ? -1 : 1));
+    // Bots already on the field can go along: each one covers its strength in members, but needs a pilot.
+    const field: WarBot[] = myBots
+      .filter((b) => b.asset !== null)
+      .sort((x, y) => botPower(y, g) - botPower(x, g) || (x.id < y.id ? -1 : 1));
     let done = 0;
     for (const t of targets) {
       if (done >= Math.ceil(drive * 5)) break;
-      if (t.raw <= free && t.raw <= free * 0.7 + 1) {
-        out.push({ kind: t.a.kind === "official" ? "coup" : "attack", asset: t.a.id, members: t.raw });
+      // the fewest members that win with the first n bots (n = 0 is the plain attack)
+      let n = 0;
+      let members = t.raw;
+      let power = 0;
+      for (let k = 1; k <= field.length; k++) {
+        power += botPower(field[k - 1]!, g);
+        const m = Math.max(k * RULES.botPilots, ceilSafe(t.need - power), 1);
+        if (m < members) {
+          members = m;
+          n = k;
+        }
+      }
+      if (members <= free && members <= free * 0.7 + 1) {
+        const sent = field.splice(0, n).map((b) => b.id);
+        out.push({
+          kind: t.a.kind === "official" ? "coup" : "attack",
+          asset: t.a.id,
+          members,
+          ...(sent.length ? { bots: sent } : {}),
+        });
         targeted.add(t.a.id);
-        free -= t.raw;
+        free -= members;
         done++;
       }
     }
@@ -296,7 +411,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     .filter((a) => a.district !== ctx.core || patience <= 0.5 || strike || ripe >= 0.5)
     // a patient gang only buys where it already has a foothold, and saves the rest of its money
     .filter((a) => driven || patience <= 0.5 || pointsHeld(by[a.district], g.id) >= RULES.aiFootholdPoints * patience)
-    .map((a) => ({ a, price: minBribe(ctx, a) }))
+    .map((a) => ({ a, price: minBribe(ctx, a, g.id) }))
     .map((c) => ({ ...c, util: (c.a.points * footing(c.a)) / c.price }))
     .sort((x, y) => y.util - x.util || (x.a.id < y.a.id ? -1 : 1));
   for (const c of officials) {

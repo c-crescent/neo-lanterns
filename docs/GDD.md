@@ -62,7 +62,7 @@ All credit amounts are 100× the original numbers, to show inflation; the balanc
 Gangs have two resources:
 
 - **Gang members** are what is _spent_ to take assets. Members are either **free** (available) or **stationed** on an asset as its **garrison**.
-- **¥$** pay **salaries** and, later, **upgrades** (to be built). ¥$ are never spent on actions.
+- **¥$** pay **salaries**, **upgrade** licences and fees, and war bots (see Upgrades). ¥$ are never spent on attacks and other member orders.
 
 **Salaries:** every day each member costs **¥$25** **(default)**, free or stationed. ¥$ are whole numbers.
 
@@ -101,12 +101,18 @@ A gang commits **free members** to its actions and can queue as many as it has m
 | Reinforce       | An asset **you hold**                    | Add free members to its garrison, raising its defence                          |
 | Withdraw        | An asset **you hold** **(default)**      | It reverts to the street and its garrison returns to your free pool            |
 | Hire            | **Members** (not an asset) **(default)** | Spend ¥$ to add free members, available the next day                           |
+| License         | An **upgrade** (not an asset)            | Pay its price in ¥$; it works from tomorrow (see Upgrades)                     |
+| Build bot       | An asset **you hold**                    | Pay ¥$ for a war bot in its garrison; it arrives tomorrow (see Upgrades)       |
+| Refit bot       | A **bot** you own                        | Pay ¥$ to install a licensed module on it                                      |
+| Move bot        | A **bot** you own                        | Station it on another asset you hold                                           |
+
+Community, attack and coup orders can also take **war bots** along (see Upgrades).
 
 - **Price (bribe and community):** the **minimum members** needed to take a street asset, proportional to its points with a different rate per action **(default)**: bribe 0.04 members per point, community 0.03, rounded up. A 150-point landmark costs 6 members to bribe and 5 to build into. **Core officials cost 5× the bribe price** **(default)**: the 200-point Chairman takes 40 members. Committing more than the price makes you stronger against rivals going for the same asset, and the extra members stay as the garrison.
 - **Strength:** a gang's committed members, divided by the **distance multiplier** and by the **official discount** **(default)**.
   - **Distance:** graph hops from the gang's nearest controlled district: ×1 in a controlled district, ×1.33 at 1 hop, ×2 at 2, ×4 at 3 or more. A gang that controls nothing uses ×4 everywhere. Distance uses control as of the **start** of the day.
   - **Officials:** each official a gang holds in the target's district makes its strength 10% higher (before dividing), up to 50%.
-- **Defence:** a held asset's defence is its **base strength plus its garrison**, doubled for an HQ building. The **base strength is a defender's advantage that every held asset has: 0.04 × its points** **(default)** (a 150-point landmark has 6), whether or not anyone is stationed on it. Reinforcing raises the garrison with no cap, the limit being your free members and your salary bill **(default)**.
+- **Defence:** a held asset's defence is its **base strength plus its garrison plus the strength of the war bots stationed there**, times the holder's armour bonus (see Upgrades), doubled for an HQ building. The **base strength is a defender's advantage that every held asset has: 0.04 × its points** **(default)** (a 150-point landmark has 6), whether or not anyone is stationed on it. Reinforcing raises the garrison with no cap, the limit being your free members and your salary bill **(default)**.
 
 ### Officials
 
@@ -132,6 +138,38 @@ Eight **mercs** exist per game, drawn at random (seeded) from a fixed pool of na
 - **Working:** a hired merc does **one job alone** on that day: community, attack, coup, threaten or bribe. No members or ¥$ are needed, even for a bribe (the merc's CHA is the offer). The merc never garrisons: a won asset starts with an empty garrison. At the end of the day the contract ends and the merc is back on the market.
 - **Injury:** after a job a merc may be hurt, more likely when it failed (60% on a failure, 20% on a win, minus 5% / 2% per STE point). An injured merc is out for **3 days** and is never lost for good.
 - **AI:** AI gangs bid on the strongest merc when they have spare ¥$ (bolder the more aggressive they are) and send the merc on the most valuable job it can win.
+
+### Upgrades
+
+Gangs spend ¥$ on **permanent upgrades**, each **licensed from a corporation**. Upgrades are per gang, never lost to a rival, and visible to everyone. The catalog is `src/core/game/upgrades.ts` (edit to taste); every number below is a placeholder to be tuned by the balance harness.
+
+**Licences.**
+- An upgrade has a **price** (paid when queued, reserved like a bribe) and a **weekly fee**, first due **7 days** after the licence is bought, then every 7 days. A fee the gang cannot pay **lapses the licence**: it must be bought again. A lapsed licence stops its bonuses, and a bot module whose licence lapsed goes dark (the bot stays).
+- A licence starts working **tomorrow**. Lines have three tiers; **a tier needs the tier below it** from the same line.
+- **Corporations.** Each upgrade belongs to one of the seven corporations of the core's CEOs. **Every upgrade is open to every gang at list price.** Holding a corporation's **CEO seat takes 25% off** its licence prices and fees (it does not stack, and losing the seat ends the discount from the next charge, never the licence).
+- Bonuses of all licences **add up**, each total capped: strength +50%, defence +50%, casualties −50%, distance penalty −50%, bribe −30%, recruits +50%, threats +30%, grenades 15 members.
+
+| Line (corporation) | Tiers (price ¥$20k / 60k / 150k, fee 2k / 5k / 12k) | Effect |
+|---|---|---|
+| Weapons (Sunrise Arms) | Pulse Rifles, Smartguns, Railguns | +6% / +8% / +10% strength of members and bots committed to attacks, coups and community work |
+| Armour (Vantablack) | Weave Vests, Ceramic Plate, Exo Frames | +6/8/10% defence on every asset held, and −5/7/8% casualty rate of your own members |
+| Cyberware (Kairo Prosthetics) | Silver Tongue, Neural Hype, Menace Chrome | −8% bribe cost; +10% daily recruits; +10% threat chance and a further −5% bribe cost |
+| Grenades (OpChem) | Frag, Flashbang Gel, Nanite Bombs | Knock 2 / 3 / 5 members out of a garrison before every assault, like a merc's TEC |
+| Vehicles (Yokohama Helix) | Assault Bikes, Armoured Vans, Gunships | Cut the distance penalty by 10 / 12 / 15% (the part of the multiplier above ×1, so it never goes below ×1) |
+| War bots (Wu Aerospace) | Sentry, Walker, Heavy Bot | Models: see War bots |
+| Bot modules (Kestrel) | Reactive Plating, Targeting Suite, Overdrive Servos | Modules: see War bots |
+
+**War bots** are real units, bought with ¥$, mass produced, and refitted one by one.
+- **Models.** A model licence lets the gang build it. Sentry: strength 8, ¥$4,000 to build, ¥$30 a day. Walker: 20, ¥$9,000, ¥$60 (tier 2). Heavy: 45, ¥$18,000, ¥$110 (tier 3). Strength is in members. Bots pay **upkeep** instead of salary and do not recruit.
+- **Building.** *Build bot* names an asset you hold that has **at least one ganger**. The bot is stationed in that garrison and **arrives tomorrow**, if its garrison still has a ganger and the gang is under its cap; otherwise the ¥$ come back. A gang may order **3 bots a day**. Gangs build independently: one gang's order never blocks another's.
+- **Cap.** A gang may own **2 bots per district it controls**. The cap only **blocks new builds**; it never scraps a bot, so losing a district cannot wipe out an army.
+- **Always on an asset.** There is no pool of idle bots: a bot is stationed on an asset or out on an order. A garrison can hold **at most 1 bot per ganger** stationed there (**1 pilot per bot**), and a garrison with bots keeps at least one ganger: *Pull back* cannot take the pilots away, and *Walk away* is refused while bots stand there. *Move bot* stations a bot on another asset you hold, if that garrison has a ganger to spare for it.
+- **Modules.** A module is licensed once, then **installed per bot** (**2 slots** per bot, each module once, ¥$ per install). Reactive Plating: −40% chance of being destroyed, ¥$1,500. Targeting Suite: +20% bot strength, ¥$2,500. Overdrive Servos (needs Targeting Suite): +30% strength and −10% chance of being destroyed, ¥$4,000.
+- **Sent with gangers.** Community, attack and coup orders can list bots. A bot **cannot act alone**: each needs **1 member of the order's crew to pilot it** (merc deployments stay merc-only). The bot's strength joins the order's committed strength before distance and officials are applied, so vehicles help bots too. A bot that leaves is gone from its garrison for the day, so it no longer defends it.
+- **Losses.** Each bot in a fight is destroyed on its own roll with a chance equal to the order's loss rate, reduced by its modules (rolled from `rng.fork("bots")`). Survivors of a **won** order garrison the new asset (one per surviving pilot); the rest, and the survivors of a lost or contested order, **go home**: their old garrison if still held, else the HQ building, else they are scrapped. A bot stationed on a defending asset takes the defender's casualty rate when the attack fails, and **every bot on an asset is destroyed when the asset changes hands** or is given up (captured, fallen to the street, bribed away, deserted).
+- **Upkeep.** Paid before salaries. A gang that cannot pay scraps its cheapest bots until it can. An eliminated gang's bots and licences vanish.
+
+**AI.** From day 8 an AI gang puts a share of its spare ¥$ (25%, rising to 60% for the most patient) into **one licence a day**: aggressive gangs favour weapons, grenades and vehicles, patient ones armour and cyberware, and everyone wants a bot model until they have one. Weekly fees may take at most 40% of a week's income, so licences do not lapse. It builds its best model into its HQ and biggest garrisons, fits one module a day, and sends bots with attacks and coups, using the fewest members that still win. Its estimate of a target's defence counts the target's bots and armour.
 
 ### Reputation
 
@@ -160,6 +198,8 @@ Every asset a gang holds has a defence (base strength plus garrison), and an att
 4. **`A` beats `D` and several gangs attacked:** the asset is **contested** and **returns to the street**. Every side's survivors return to their free pools.
 5. **Casualties on both sides, always:** whoever wins, both sides lose members, and the **loser loses more, the winner less, depending on the gap in strength** **(default formula)**. With `r = A ÷ (A + D)`, the attackers lose `max(7%, 60% × (1 − r))` of their committed members and the defender loses `max(5%, 50% × r)` of its garrison (members only, not the base strength), rounded up. Even a crushing victory costs the attacker at least 7% and the defender at least 5% (at least 1 member each). With several attackers, every attacker loses at that same rate. Attackers lose slightly more than defenders, to offset how cheap attacking was in testing **(default numbers)**.
 
+**War bots in a fight:** a bot sent on an order adds its strength to the attacker's `A` (so distance and officials apply to it like members), and a bot stationed on the asset adds its strength to `D`. Armour and other upgrades change the rates and strengths as described under Upgrades. Bots are not rounded up like members: each bot is destroyed on its own roll (see Upgrades).
+
 A **street asset** that several gangs go for is a strength contest between the gangs: the **highest strength wins** it. A tie leaves it as street. A lone gang with enough members simply takes it, with no casualties.
 
 **A contested street takeover has casualties too, but fewer than an attack** **(default formula)**: the winner is one side (strength `W`) and all the other gangs together are the other (strength `L`). With `r = W ÷ (W + L)`, the winner loses `max(2%, 25% × (1 − r))` of its committed members and every other gang loses `max(2%, 25% × r)` of theirs, rounded up (at least 1). That is half the rate and a lower floor than an attack. In a tie, every gang loses at the `r = 0.5` rate (12.5%). The survivors of the losers return to their free pools; the winner's survivors become the garrison.
@@ -168,19 +208,20 @@ A **street asset** that several gangs go for is a strength contest between the g
 
 1. **Queue:** the player queues any number of actions, choosing the strength of each. **Members (or ¥$ for hiring) are reserved when queued**; cancelling or reordering is free and refunds them. Then the player presses **End Turn**.
 2. AI gangs queue their actions (each on its own seeded random stream).
-3. **Garrison actions resolve first:** every gang's Reinforce, Withdraw and Hire, in the **seeded random gang order for the day**.
+3. **Garrison actions resolve first:** every gang's Reinforce, Withdraw, Hire, License, Refit bot and Move bot, in the **seeded random gang order for the day**. Bots sent on an order leave their garrisons now. Licences bought today work from tomorrow's orders, and Build bot orders wait for step 8b.
 4. **Street takeovers** (bribe and build community): each asset goes to the strongest committed gang.
-5. **Attacks** are resolved asset by asset, as above. An attack on an asset that is no longer held by the rival it was aimed at (it was withdrawn, for example) fails and refunds.
+5. **Attacks** are resolved asset by asset, as above. An attack on an asset that is no longer held by the rival it was aimed at (it was withdrawn, for example) fails and refunds. Afterwards the bots that went out and were not stationed on a won asset go home.
 6. **Control** is recalculated.
 7. **Income:** each controlled district pays its controller **¥$2,000** a day **(default)**, times the district's blended trait multiplier (see Traits), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
-8. **Salaries** are paid; any shortfall causes **desertion**.
+8. **Bot upkeep**, then **salaries**, are paid; any shortfall causes **desertion** (a gang that cannot pay upkeep scraps bots first, cheapest first). Then **licence fees** that fall due are paid or the licence lapses, and **savings interest** is earned.
+8b. **Bots ordered today arrive**, if their garrison still has a ganger and the gang is under its cap; otherwise the ¥$ are refunded.
 9. Win and loss are checked, then the day advances.
 
 There are **no passive takeovers** in this version: assets change hands only through actions.
 
 ### What the player can see
 
-**Ownership only:** you can see who holds every asset and who controls every district, and the **garrison on each asset** **(default)**, since an attack has to beat it. You cannot see rivals' free members or ¥$.
+**Ownership only:** you can see who holds every asset and who controls every district, and the **garrison on each asset, bots included** **(default)**, since an attack has to beat it. You can also see every rival's **licences** and **bots** (model and modules), but not whether a bot is out on an order until the day resolves. You cannot see rivals' free members or ¥$.
 
 ### Winning and losing
 
@@ -206,4 +247,5 @@ The core has **no buildings**. Its assets are **10 officials** worth 1,000 point
 - [ ] Win and loss conditions
 - [ ] Gang AI, with per-gang aggression
 - [ ] Territory UI: gang pick screen, action queue, End Turn, ownership on the map, district asset list
-- [ ] Upgrades (paid with ¥$), trait effects, events, saves and replay
+- [x] Upgrades: corporate licences, war bots with modules, upgrade AI, Licences & bots panel (prices, fees and AI spending still to be tuned)
+- [ ] Trait effects, events, saves and replay

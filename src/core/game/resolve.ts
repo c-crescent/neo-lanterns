@@ -1,12 +1,21 @@
 import { clone } from "../clone";
 import { Rng } from "../rng/rng";
-import type { AssetId, GameState, GangId, Loan, Merc, MercId, QueuedAction, Truce } from "../types";
+import type { AssetId, GameState, GangId, Loan, Merc, MercId, QueuedAction, Truce, WarBot, WarBotId } from "../types";
 import { planGang } from "./ai";
 import { RULES } from "./constants";
 import { personName } from "./names";
+import { upgradeDef } from "./upgrades";
 import {
   activeTruce,
   assetIds,
+  botCap,
+  botLossChance,
+  botsOf,
+  botsOn,
+  botsPower,
+  botUpkeep,
+  licenceBlock,
+  licenceFee,
   casualties,
   ceoLoanFor,
   ceilSafe,
@@ -49,6 +58,8 @@ interface Queued {
   target: GangId | null;
   /** Set when a hired merc does this job alone: it replaces the members or credits of the order. */
   merc?: Merc;
+  /** War bots sent along (out of their garrisons for the day). */
+  bots?: WarBot[];
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
@@ -70,6 +81,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const coupRng = rng.fork("coup");
   const mercRng = rng.fork("mercs");
   const diplomacyRng = rng.fork("diplomacy");
+  const botRng = rng.fork("bots");
   const ctx = makeContext(s); // start-of-day distances and officials: the cost shown when queuing is the cost paid
   const say = (text: string, gang?: GangId) => s.log.push({ day: s.day, text, ...(gang ? { gang } : {}) });
   const name = (g: GangId) => s.gangs[g]!.name;
@@ -84,6 +96,22 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const sent = new Set<MercId>(); // mercs working today
   const won = new Set<MercId>(); // ...and the ones whose job succeeded
   const holderAtStart = (a: AssetId) => s.assets[a]?.holder ?? null;
+  const homes: Record<WarBotId, AssetId> = {};
+  const deployed: WarBotId[] = [];
+  /** Bots an order takes along leave their garrisons for the day; one pilot each from the members committed. */
+  const deploy = (g: GangId, action: QueuedAction): WarBot[] => {
+    if (!(action.kind === "community" || action.kind === "attack" || action.kind === "coup") || !action.bots) return [];
+    const out: WarBot[] = [];
+    for (const id of action.bots) {
+      const b = s.warbots[id];
+      if (!b || b.owner !== g || b.asset === null || (out.length + 1) * RULES.botPilots > action.members) continue;
+      homes[id] = b.asset;
+      b.asset = null;
+      out.push(b);
+      deployed.push(id);
+    }
+    return out;
+  };
   for (const g of alive) {
     let plan: QueuedAction[];
     if (g === s.player) {
@@ -117,7 +145,15 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
             ? { kind: "bribe", asset: action.asset, credits: 0 }
             : { kind: action.order, asset: action.asset, members: 0 };
         queued.push({ gang: g, action: job, target: holderAtStart(action.asset), merc: m });
-      } else queued.push({ gang: g, action, target: "asset" in action ? holderAtStart(action.asset) : null });
+      } else {
+        const bots = deploy(g, action);
+        queued.push({
+          gang: g,
+          action,
+          target: "asset" in action ? holderAtStart(action.asset) : null,
+          ...(bots.length ? { bots } : {}),
+        });
+      }
     }
   }
   s.queue = [];
@@ -144,11 +180,34 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     }
     bumpRegard(victim, gang, -(truce ? RULES.truceBreakPenalty : RULES.relationPenalty[kind]));
   };
+  /** An asset changes hands or is given up: the bots stationed there are lost with it. */
+  const scrapBotsOn = (assetId: AssetId) => {
+    const lost = botsOn(s.warbots, assetId);
+    for (const b of lost) delete s.warbots[b.id];
+    if (lost.length)
+      say(`${lost.length} war bot(s) were lost with ${s.assets[assetId]!.name} in ${districtOf(assetId)}.`, lost[0]!.owner);
+  };
   const dropHolder = (asset: (typeof s.assets)[string]) => {
     if (asset.holder) s.gangs[asset.holder]!.free += asset.garrison; // the old holder's crew goes home
+    scrapBotsOn(asset.id);
     asset.holder = null;
     asset.garrison = 0;
   };
+  /** Each bot in a fight is destroyed with a chance set by the loss rate and its modules. Returns the survivors. */
+  const rollLosses = (bots: readonly WarBot[], rate: number): WarBot[] => {
+    const out: WarBot[] = [];
+    for (const b of bots) {
+      if (!s.warbots[b.id]) continue;
+      if (botRng.next() < botLossChance(b, s.gangs[b.owner]!, rate)) delete s.warbots[b.id];
+      else out.push(b);
+    }
+    return out;
+  };
+  /** Survivors of a won order garrison the new asset, one per pilot among the members left. The rest go home later. */
+  const station = (bots: readonly WarBot[], asset: (typeof s.assets)[string], members: number) => {
+    for (const b of bots.slice(0, Math.floor(members / RULES.botPilots))) b.asset = asset.id;
+  };
+  const deliveries: { gang: GangId; model: string; asset: AssetId; credits: number }[] = [];
 
   // ---- 2. garrison actions (reinforce, withdraw, hire) go first, in the day's random gang order
   for (const g of order)
@@ -171,11 +230,44 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         const asset = s.assets[a.asset]!;
         if (asset.holder === g) {
           s.gangs[g]!.free += asset.garrison;
+          scrapBotsOn(asset.id);
           asset.holder = null;
           asset.garrison = 0;
           say(`${name(g)} pulled out of ${asset.name} in ${districtOf(asset.id)}.`, g);
         }
       } else if (a.kind === "hire") s.gangs[g]!.pendingHire += a.members;
+      else if (a.kind === "license") {
+        const def = upgradeDef(a.upgrade);
+        if (def && licenceBlock(s.gangs[g]!, def) === null) {
+          s.gangs[g]!.licenses[def.id] = s.day + RULES.licenceFeeInterval;
+          say(`${name(g)} licensed ${def.name} from ${def.corp}.`, g);
+        } else s.gangs[g]!.credits += a.credits;
+      } else if (a.kind === "refit-bot") {
+        const bot = s.warbots[a.bot];
+        const mod = upgradeDef(a.module)?.module;
+        if (
+          bot &&
+          bot.owner === g &&
+          mod &&
+          s.gangs[g]!.licenses[a.module] !== undefined &&
+          bot.modules.length < RULES.botSlots &&
+          !bot.modules.includes(a.module)
+        )
+          bot.modules.push(a.module);
+        else s.gangs[g]!.credits += a.credits;
+      } else if (a.kind === "move-bot") {
+        const bot = s.warbots[a.bot];
+        const to = s.assets[a.to];
+        if (
+          bot &&
+          bot.owner === g &&
+          bot.asset !== null &&
+          to?.holder === g &&
+          to.garrison >= 1 &&
+          (botsOn(s.warbots, to.id).length + 1) * RULES.botPilots <= to.garrison
+        )
+          bot.asset = to.id;
+      } else if (a.kind === "build-bot") deliveries.push({ gang: g, model: a.model, asset: a.asset, credits: a.credits });
     }
 
   // ---- 3. street takeovers: the strongest committed gang gets the asset
@@ -191,7 +283,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   for (const id of Object.keys(bribeQs).sort()) {
     const asset = s.assets[id]!;
     const base = minBribe(ctx, asset);
-    const needOf = (q: Queued) => (q.merc ? mercBribeNeed(base, q.merc.stats) : base);
+    const needOf = (q: Queued) => (q.merc ? mercBribeNeed(base, q.merc.stats) : minBribe(ctx, asset, q.gang));
     const offer = (q: Queued) => (q.merc ? mercBribeOffer(q.merc.stats) : (q.action as { credits: number }).credits);
     const qs = bribeQs[id]!.filter((q) => {
       const ok =
@@ -237,7 +329,8 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     const power = qs.map((q) =>
       q.merc
         ? mercStrength(q.merc.stats)
-        : (q.action as { members: number }).members * strengthPerMember(ctx, q.gang, asset.district),
+        : ((q.action as { members: number }).members + botsPower(q.bots ?? [], s.gangs[q.gang]!)) *
+          strengthPerMember(ctx, q.gang, asset.district),
     );
     const max = Math.max(...power);
     const winners = qs.filter((_, i) => power[i] === max);
@@ -247,6 +340,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       if (max + 1e-9 >= price) {
         asset.holder = q.gang;
         asset.garrison = m;
+        station(q.bots ?? [], asset, m);
         if (q.merc) won.add(q.merc.id);
       } else refund(q, m);
       continue;
@@ -258,13 +352,17 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     qs.forEach((q, i) => {
       const m = (q.action as { members: number }).members;
       const winner = unique && power[i] === max;
-      const rate = winner
-        ? Math.max(RULES.streetLossFloor, RULES.streetLossCeil * (1 - r))
-        : Math.max(RULES.streetLossFloor, RULES.streetLossCeil * r);
+      const rate =
+        (winner
+          ? Math.max(RULES.streetLossFloor, RULES.streetLossCeil * (1 - r))
+          : Math.max(RULES.streetLossFloor, RULES.streetLossCeil * r)) *
+        (1 - (ctx.mods[q.gang]?.casualty ?? 0));
       const left = m - casualties(rate, m);
+      const botsLeft = rollLosses(q.bots ?? [], rate);
       if (winner && max + 1e-9 >= price) {
         asset.holder = q.gang;
         asset.garrison = left;
+        station(botsLeft, asset, left);
         if (q.merc) won.add(q.merc.id);
       } else refund(q, left);
     });
@@ -289,7 +387,8 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       offend(q.gang, holder, "threaten");
       const chance = Math.min(
         RULES.threatenMaxChance,
-        threatenChance(s.assets, q.gang, asset.district) + (q.merc ? q.merc.stats.cha * RULES.mercThreatenPerCha : 0),
+        threatenChance(s.assets, q.gang, asset.district, q.merc ? 0 : (ctx.mods[q.gang]?.threat ?? 0)) +
+          (q.merc ? q.merc.stats.cha * RULES.mercThreatenPerCha : 0),
       );
       if (threatRng.next() < chance) {
         refund(q);
@@ -320,32 +419,47 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     const coup = asset.kind === "official";
     const verb = coup ? "coup against" : "attack on";
     // Technical mercs sabotage the garrison before the fight; the members knocked out are gone.
-    const sabotage = qs.reduce((n, q) => n + (q.merc ? q.merc.stats.tec * RULES.mercTecKill : 0), 0);
-    if (sabotage > 0) asset.garrison = Math.max(0, asset.garrison - sabotage);
-    const D = defenceOf(asset);
+    // Grenades do the same for every gang that licensed them. A garrison with bots keeps its last ganger.
+    const sabotage = qs.reduce(
+      (n, q) => n + (q.merc ? q.merc.stats.tec * RULES.mercTecKill : (ctx.mods[q.gang]?.knock ?? 0)),
+      0,
+    );
+    const dBots = defender ? botsOn(s.warbots, id) : [];
+    if (sabotage > 0) asset.garrison = Math.max(dBots.length ? 1 : 0, asset.garrison - sabotage);
+    const defGang = defender ? s.gangs[defender]! : null;
+    const D = defenceOf(asset, defGang ? botsPower(dBots, defGang) : 0, defender ? (ctx.mods[defender]?.defence ?? 0) : 0);
     const members = qs.map((q) => (q.action as { members: number }).members);
     const A = qs.reduce(
       (sum, q, i) =>
-        sum + (q.merc ? mercStrength(q.merc.stats) : members[i]! * strengthPerMember(ctx, q.gang, asset.district)),
+        sum +
+        (q.merc
+          ? mercStrength(q.merc.stats)
+          : (members[i]! + botsPower(q.bots ?? [], s.gangs[q.gang]!)) * strengthPerMember(ctx, q.gang, asset.district)),
       0,
     );
     const r = A + D > 0 ? A / (A + D) : 0.5;
     const attackerRate = Math.max(RULES.attackerLossFloor, RULES.attackerLossCeil * (1 - r));
-    const defenderRate = Math.max(RULES.defenderLossFloor, RULES.defenderLossCeil * r);
-    const survivors = members.map((m) => m - casualties(attackerRate, m));
+    const defenderRate =
+      Math.max(RULES.defenderLossFloor, RULES.defenderLossCeil * r) * (1 - (defender ? (ctx.mods[defender]?.casualty ?? 0) : 0));
+    const rateOf = (q: Queued) => attackerRate * (1 - (ctx.mods[q.gang]?.casualty ?? 0));
+    const survivors = members.map((m, i) => m - casualties(rateOf(qs[i]!), m));
+    const botSurvivors = qs.map((q) => rollLosses(q.bots ?? [], rateOf(q)));
     const defenderLeft = asset.garrison - casualties(defenderRate, asset.garrison);
     const where = `${asset.name} in ${districtOf(id)}`;
     if (A <= D) {
       qs.forEach((q, i) => refund(q, survivors[i]));
       asset.garrison = defenderLeft;
+      rollLosses(dBots, defenderRate); // the defenders' bots fight too
       say(
         `${qs.map((q) => name(q.gang)).join(" and ")} failed in the ${verb} ${where}${defender ? ` held by ${name(defender)}` : ""}.`,
         defender ?? undefined,
       );
     } else if (qs.length === 1) {
       if (defender) s.gangs[defender]!.free += defenderLeft;
+      scrapBotsOn(id); // the defenders' bots have nowhere to retreat to
       asset.holder = qs[0]!.gang;
       asset.garrison = survivors[0]!;
+      station(botSurvivors[0]!, asset, survivors[0]!);
       if (qs[0]!.merc) won.add(qs[0]!.merc.id);
       if (coup) {
         const old = asset.name;
@@ -357,9 +471,27 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     } else {
       if (defender) s.gangs[defender]!.free += defenderLeft;
       qs.forEach((q, i) => refund(q, survivors[i]));
+      scrapBotsOn(id);
       asset.holder = null;
       asset.garrison = 0;
       say(`${where} was fought over by ${qs.length} gangs and fell to the street.`);
+    }
+  }
+
+  // Bots that went out and were not stationed anywhere go home: their garrison if still held, else the HQ building.
+  for (const id of deployed) {
+    const b = s.warbots[id];
+    if (!b || b.asset !== null) continue;
+    const fits = (aid: AssetId | undefined) => {
+      const a = aid ? s.assets[aid] : undefined;
+      return a && a.holder === b.owner && a.garrison >= 1 ? a.id : null;
+    };
+    const hq = assetIds(s.assets).find((aid) => s.assets[aid]!.hq && s.assets[aid]!.holder === b.owner);
+    const dest = fits(homes[id]) ?? fits(hq);
+    if (dest) b.asset = dest;
+    else {
+      Reflect.deleteProperty(s.warbots, id);
+      say(`A war bot of ${name(b.owner)} had nowhere to go home to and was scrapped.`, b.owner);
     }
   }
 
@@ -416,6 +548,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       const take = Math.min(need, a.garrison);
       need -= take;
       b.free += a.garrison - take; // the rest of that garrison goes back to the pool
+      scrapBotsOn(a.id);
       a.holder = null;
       a.garrison = 0;
     }
@@ -572,6 +705,24 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   }
 
   // ---- 6. salaries; when credits run out members desert, free ones first, then whole garrisons (smallest assets first)
+  // Bots cost upkeep, paid before wages. A gang that cannot pay it scraps its cheapest bots until it can.
+  for (const g of alive) {
+    const gang = s.gangs[g]!;
+    const mine = botsOf(s.warbots, g).sort(
+      (x, y) =>
+        (upgradeDef(x.model)?.model?.upkeep ?? 0) - (upgradeDef(y.model)?.model?.upkeep ?? 0) || (x.id < y.id ? -1 : 1),
+    );
+    let upkeep = botUpkeep(mine);
+    let scrapped = 0;
+    while (upkeep > gang.credits && mine.length) {
+      const b = mine.shift()!;
+      upkeep -= upgradeDef(b.model)?.model?.upkeep ?? 0;
+      Reflect.deleteProperty(s.warbots, b.id);
+      scrapped++;
+    }
+    gang.credits = round2(gang.credits - upkeep);
+    if (scrapped) say(`${name(g)} could not keep up its war bots: ${scrapped} were scrapped.`, g);
+  }
   for (const g of alive) {
     const gang = s.gangs[g]!;
     const salary = salaryFor(totalMembers(s.assets, gang));
@@ -594,10 +745,28 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       const leaves = Math.min(need, a.garrison);
       need -= leaves;
       gang.free += a.garrison - leaves; // the rest of that garrison goes back to the pool
+      scrapBotsOn(a.id);
       a.holder = null;
       a.garrison = 0;
     }
     say(`${name(g)} could not pay its crew: ${quitting - Math.max(0, need)} members deserted.`, g);
+  }
+
+  // ---- 6a. licence fees: a fee that cannot be paid lapses the licence (bots already built stay, their modules go dark)
+  for (const g of alive) {
+    const gang = s.gangs[g]!;
+    for (const id of Object.keys(gang.licenses).sort()) {
+      if (gang.licenses[id]! > s.day) continue;
+      const def = upgradeDef(id)!;
+      const fee = licenceFee(s.assets, g, def);
+      if (gang.credits >= fee) {
+        gang.credits = round2(gang.credits - fee);
+        gang.licenses[id] = s.day + RULES.licenceFeeInterval;
+      } else {
+        Reflect.deleteProperty(gang.licenses, id);
+        say(`${gang.name} could not pay ${def.corp} ¥$${fee}: the ${def.name} licence lapsed.`, g);
+      }
+    }
   }
 
   // ---- 6b. savings interest, on each pay day: on whatever is left after salaries
@@ -611,6 +780,26 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     }
   }
 
+  // ---- 6c. bots ordered today arrive, if their garrison still has a ganger and the gang is under its cap
+  s.control = computeControl(s.control, s.assets, s.gangs, s.world);
+  for (const g of order)
+    for (const d of deliveries.filter((x) => x.gang === g)) {
+      const gang = s.gangs[g]!;
+      const asset = s.assets[d.asset]!;
+      if (
+        gang.alive &&
+        asset.holder === g &&
+        asset.garrison >= 1 &&
+        (botsOn(s.warbots, asset.id).length + 1) * RULES.botPilots <= asset.garrison &&
+        botsOf(s.warbots, g).length < botCap(s.control, g) &&
+        gang.licenses[d.model] !== undefined
+      ) {
+        const id = `wb${s.nextWarBot++}`;
+        s.warbots[id] = { id, owner: g, model: d.model, modules: [], asset: asset.id };
+        say(`${name(g)} fielded a ${upgradeDef(d.model)!.name} at ${asset.name} in ${districtOf(asset.id)}.`, g);
+      } else gang.credits = round2(gang.credits + d.credits);
+    }
+
   // ---- 7. control again, then eliminations: a gang that controls no district is out for good
   s.control = computeControl(s.control, s.assets, s.gangs, s.world);
   for (const g of alive) {
@@ -620,8 +809,10 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     gang.eliminatedOnDay = s.day;
     gang.free = 0;
     gang.pendingHire = 0;
+    gang.licenses = {};
     for (const id of assetIds(s.assets))
       if (s.assets[id]!.holder === g) Object.assign(s.assets[id]!, { holder: null, garrison: 0 });
+    for (const b of botsOf(s.warbots, g)) Reflect.deleteProperty(s.warbots, b.id);
     for (const id of mercIds(s.mercs)) if (s.mercs[id]!.employer === g) s.mercs[id]!.employer = null;
     for (const loan of s.loans.filter((l) => l.borrower === g || l.lender === g))
       s.gangs[loan.borrower === g ? loan.lender : loan.borrower]!.credits += loan.deposit; // a dead gang's crew is gone
