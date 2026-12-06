@@ -7,10 +7,12 @@ import {
   assetIds,
   botCap,
   botPower,
+  botUpkeep,
   botsOf,
   botsOn,
   botsPower,
   incomeFor,
+  interestFor,
   licenceBlock,
   licenceFee,
   licencePrice,
@@ -64,7 +66,8 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const others = gangIds(s.gangs).filter((id) => id !== g.id && s.gangs[id]!.alive);
   // Power: members plus the hires its credits could buy. A great advantage over the strongest rival is
   // what a patient gang waits for; a hothead does not wait.
-  const power = (x: Gang) => totalMembers(s.assets, x) + x.credits / RULES.hireCost;
+  const power = (x: Gang) =>
+    totalMembers(s.assets, x) + x.credits / RULES.hireCost + botsPower(botsOf(s.warbots, x.id), x); // bots are visible, and count
   const ratio = power(g) / Math.max(1, ...others.map((o) => power(s.gangs[o]!)));
   // patient gangs ripen late (the gate falls); hotheads tire (it rises)
   const ripe = Math.max(0, Math.min(1, (s.day - RULES.aiRipeFrom) / RULES.aiRipeDays));
@@ -73,7 +76,14 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   // they go to war like hotheads, living off the excess and keeping the rest earning.
   const bank = RULES.aiSavingsTarget * Math.max(0, (patience - 0.5) / 0.4);
   const flush = bank > 0 && g.credits >= bank && s.day >= RULES.aiFlushFrom;
-  const strike = ratio >= gate || flush;
+  // What it pays out above what it takes in each day, and whether the money will soon run out: a gang
+  // that waits to the end of its purse dies broke, so late in the game it goes to war instead.
+  const payroll = salaryFor(totalMembers(s.assets, g)) + botUpkeep(botsOf(s.warbots, g.id));
+  const feesPerDay =
+    Object.keys(g.licenses).reduce((n, id) => n + licenceFee(s.assets, g.id, upgradeDef(id)!), 0) / RULES.licenceFeeInterval;
+  const deficit = Math.max(0, payroll + feesPerDay - incomeFor(s, g.id));
+  const desperate = patience > 0.5 && s.day >= RULES.aiRipeFrom && deficit > 0 && g.credits < deficit * RULES.aiDesperateDays;
+  const strike = ratio >= gate || flush || desperate;
 
   // A gang about to take the city is everyone's problem: they stop sparing it and pile on
   const need = winThresholds(districtIds(s.world).length).core;
@@ -126,7 +136,9 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   // the most patient gangs bank a savings target that earns interest, until they are ready to strike
   const savings = flush ? bank * RULES.aiFlushKeep : strike ? 0 : bank;
   const hoard = salaryFor(totalMembers(s.assets, g)) * RULES.aiHireReserveDays * cushion + 6000;
-  const reserve = Math.max(hoard, savings);
+  // A gang that pays out more than it takes in must keep enough to cover the gap for a while, or its crew walks.
+  // Patient gangs plan for it; hotheads live fast.
+  const reserve = Math.max(hoard, savings) + deficit * RULES.aiDeficitDays * patience;
   let spare = g.credits - reserve; // credits above the cushion: for a merc, then hiring, then bribes
 
   // bid on the strongest merc it can afford, more boldly the more aggressive it is
@@ -175,9 +187,14 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const myBots = botsOf(s.warbots, g.id);
   const plannedBuilds: Record<string, number> = {};
   let builds = 0;
-  if (s.day >= RULES.aiUpgradeFrom && spare > 0) {
-    let budget = spare * (RULES.aiUpgradeShare + RULES.aiUpgradePatience * patience);
-    const weekly = incomeFor(s, g.id) * RULES.licenceFeeInterval;
+  // Spare credits fund upgrades; so does a patient gang's idle stash above a few days' pay (that is what it hoards for).
+  const stash = Math.max(0, g.credits - lean) * RULES.aiUpgradeStash * patience;
+  const upgradeBudget = Math.max(spare > 0 ? spare * (RULES.aiUpgradeShare + RULES.aiUpgradePatience * patience) : 0, stash);
+  if (s.day >= RULES.aiUpgradeFrom && upgradeBudget > 0) {
+    let budget = upgradeBudget;
+    // fees come out of what is left after the crew's pay and the bots' keep (plus the interest on savings), not out of gross income
+    const surplus = incomeFor(s, g.id) + interestFor(g.credits) / RULES.savingsInterval - payroll;
+    const weekly = Math.max(0, surplus) * RULES.licenceFeeInterval;
     let fees = 0;
     for (const id of Object.keys(g.licenses).sort()) fees += licenceFee(s.assets, g.id, upgradeDef(id)!);
     const hasModel = Object.keys(g.licenses).some((id) => upgradeDef(id)?.model);
@@ -185,8 +202,8 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
       weapons: 1 + aggr,
       grenades: 0.6 + 0.8 * aggr,
       vehicles: 0.7 + 0.5 * aggr,
-      // bots are the big new system: until it fields a model, a gang wants one badly (modules follow cheaply)
-      "war-bots": hasModel ? 1 + 0.5 * aggr : 4 + aggr,
+      // bots are the big new system: a gang keeps wanting better models and modules
+      "war-bots": 3 + aggr,
       armour: 1.3 - 0.8 * aggr,
       cyberware: 0.6 + 0.6 * patience,
     };

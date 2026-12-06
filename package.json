@@ -1,7 +1,7 @@
 {
   "name": "neo-lanterns",
   "private": true,
-  "version": "0.6.0-alpha",
+  "version": "0.6.1-alpha",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,8 @@
     "test": "vitest run",
     "balance": "vite-node test/balance/run.ts --",
     "integrity": "vite-node test/balance/integrity.ts",
+    "study": "vite-node test/balance/study.ts --",
+    "aggregate": "vite-node test/balance/aggregate.ts --",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "format": "prettier --write ."

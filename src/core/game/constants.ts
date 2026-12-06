@@ -176,7 +176,7 @@ export const RULES = {
   modCaps: { strength: 0.5, defence: 0.5, casualty: 0.5, distance: 0.5, bribe: 0.3, recruits: 0.5, threat: 0.3, knock: 15 },
   // war bots
   /** A gang may own this many bots per district it controls. The cap blocks new builds; it never scraps a bot. */
-  botsPerDistrict: 2,
+  botsPerDistrict: 3,
   /** Bots one gang may order per day. */
   botBatchMax: 3,
   /** Members that must be committed per bot sent on an order, and the most bots on a garrison per member stationed there. */
@@ -189,6 +189,12 @@ export const RULES = {
   /** The share of spare credits it may spend on upgrades a day: base, plus this x patience. */
   aiUpgradeShare: 0.25,
   aiUpgradePatience: 0.35,
+  /** A patient gang also spends this share (x patience) of the credits it holds above a few days' pay on upgrades each day. */
+  aiUpgradeStash: 0.6,
+  /** A gang keeps this many days of its daily deficit (pay and fees above income) in reserve, x patience. */
+  aiDeficitDays: 20,
+  /** From the ripening day, a gang whose credits cover fewer than this many days of its deficit stops waiting and strikes. */
+  aiDesperateDays: 30,
   /** Weekly fees may take at most this share of a week's income. */
   aiFeeShare: 0.4,
   logLimit: 200,

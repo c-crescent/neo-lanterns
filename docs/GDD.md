@@ -149,27 +149,29 @@ Gangs spend ¥$ on **permanent upgrades**, each **licensed from a corporation**.
 - **Corporations.** Each upgrade belongs to one of the seven corporations of the core's CEOs. **Every upgrade is open to every gang at list price.** Holding a corporation's **CEO seat takes 25% off** its licence prices and fees (it does not stack, and losing the seat ends the discount from the next charge, never the licence).
 - Bonuses of all licences **add up**, each total capped: strength +50%, defence +50%, casualties −50%, distance penalty −50%, bribe −30%, recruits +50%, threats +30%, grenades 15 members.
 
-| Line (corporation) | Tiers (price ¥$20k / 60k / 150k, fee 2k / 5k / 12k) | Effect |
+| Line (corporation) | Tiers (price ¥$7k / 20k / 50k, fee 600 / 1.5k / 3.5k, except the two bot lines) | Effect |
 |---|---|---|
 | Weapons (Sunrise Arms) | Pulse Rifles, Smartguns, Railguns | +6% / +8% / +10% strength of members and bots committed to attacks, coups and community work |
 | Armour (Vantablack) | Weave Vests, Ceramic Plate, Exo Frames | +6/8/10% defence on every asset held, and −5/7/8% casualty rate of your own members |
 | Cyberware (Kairo Prosthetics) | Silver Tongue, Neural Hype, Menace Chrome | −8% bribe cost; +10% daily recruits; +10% threat chance and a further −5% bribe cost |
 | Grenades (OpChem) | Frag, Flashbang Gel, Nanite Bombs | Knock 2 / 3 / 5 members out of a garrison before every assault, like a merc's TEC |
 | Vehicles (Yokohama Helix) | Assault Bikes, Armoured Vans, Gunships | Cut the distance penalty by 10 / 12 / 15% (the part of the multiplier above ×1, so it never goes below ×1) |
-| War bots (Wu Aerospace) | Sentry, Walker, Heavy Bot | Models: see War bots |
-| Bot modules (Kestrel) | Reactive Plating, Targeting Suite, Overdrive Servos | Modules: see War bots |
+| War bots (Wu Aerospace) | Sentry, Walker, Heavy Bot | Models (price ¥$10k / 28k / 56k, fee 900 / 2.1k / 4.2k): see War bots |
+| Bot modules (Kestrel) | Reactive Plating, Targeting Suite, Overdrive Servos | Modules (price ¥$5k / 7k / 17k, fee 450 / 600 / 1.35k): see War bots |
 
 **War bots** are real units, bought with ¥$, mass produced, and refitted one by one.
-- **Models.** A model licence lets the gang build it. Sentry: strength 8, ¥$4,000 to build, ¥$30 a day. Walker: 20, ¥$9,000, ¥$60 (tier 2). Heavy: 45, ¥$18,000, ¥$110 (tier 3). Strength is in members. Bots pay **upkeep** instead of salary and do not recruit.
+- **Models.** A model licence lets the gang build it. Sentry: strength 8, ¥$2,400 to build, ¥$30 a day. Walker: 20, ¥$5,400, ¥$60 (tier 2). Heavy: 45, ¥$10,800, ¥$110 (tier 3). Strength is in members. Bots pay **upkeep** instead of salary and do not recruit.
 - **Building.** *Build bot* names an asset you hold that has **at least one ganger**. The bot is stationed in that garrison and **arrives tomorrow**, if its garrison still has a ganger and the gang is under its cap; otherwise the ¥$ come back. A gang may order **3 bots a day**. Gangs build independently: one gang's order never blocks another's.
-- **Cap.** A gang may own **2 bots per district it controls**. The cap only **blocks new builds**; it never scraps a bot, so losing a district cannot wipe out an army.
+- **Cap.** A gang may own **3 bots per district it controls**. The cap only **blocks new builds**; it never scraps a bot, so losing a district cannot wipe out an army.
 - **Always on an asset.** There is no pool of idle bots: a bot is stationed on an asset or out on an order. A garrison can hold **at most 1 bot per ganger** stationed there (**1 pilot per bot**), and a garrison with bots keeps at least one ganger: *Pull back* cannot take the pilots away, and *Walk away* is refused while bots stand there. *Move bot* stations a bot on another asset you hold, if that garrison has a ganger to spare for it.
 - **Modules.** A module is licensed once, then **installed per bot** (**2 slots** per bot, each module once, ¥$ per install). Reactive Plating: −40% chance of being destroyed, ¥$1,500. Targeting Suite: +20% bot strength, ¥$2,500. Overdrive Servos (needs Targeting Suite): +30% strength and −10% chance of being destroyed, ¥$4,000.
 - **Sent with gangers.** Community, attack and coup orders can list bots. A bot **cannot act alone**: each needs **1 member of the order's crew to pilot it** (merc deployments stay merc-only). The bot's strength joins the order's committed strength before distance and officials are applied, so vehicles help bots too. A bot that leaves is gone from its garrison for the day, so it no longer defends it.
 - **Losses.** Each bot in a fight is destroyed on its own roll with a chance equal to the order's loss rate, reduced by its modules (rolled from `rng.fork("bots")`). Survivors of a **won** order garrison the new asset (one per surviving pilot); the rest, and the survivors of a lost or contested order, **go home**: their old garrison if still held, else the HQ building, else they are scrapped. A bot stationed on a defending asset takes the defender's casualty rate when the attack fails, and **every bot on an asset is destroyed when the asset changes hands** or is given up (captured, fallen to the street, bribed away, deserted).
 - **Upkeep.** Paid before salaries. A gang that cannot pay scraps its cheapest bots until it can. An eliminated gang's bots and licences vanish.
 
-**AI.** From day 8 an AI gang puts a share of its spare ¥$ (25%, rising to 60% for the most patient) into **one licence a day**: aggressive gangs favour weapons, grenades and vehicles, patient ones armour and cyberware, and everyone wants a bot model until they have one. Weekly fees may take at most 40% of a week's income, so licences do not lapse. It builds its best model into its HQ and biggest garrisons, fits one module a day, and sends bots with attacks and coups, using the fewest members that still win. Its estimate of a target's defence counts the target's bots and armour.
+**AI.** From day 8 an AI gang buys at most **one licence a day**. Its upgrade budget is the larger of a share of its spare ¥$ (25% plus 35% × patience, where patience is 1 − aggression) and 60% × patience of the ¥$ it holds above a lean hiring reserve. Aggressive gangs favour weapons, grenades and vehicles, patient ones armour and cyberware, and every gang keeps wanting bot models and modules. Weekly fees may take at most 40% of a week's surplus (income and savings interest, less salaries and bot upkeep). It builds its best model into its HQ and biggest garrisons, fits one module a day, and sends bots with attacks and coups, using the fewest members that still win. Its estimate of a target's defence counts the target's bots and armour.
+
+**AI money.** Bots count when a gang compares its strength with its rivals'. A gang that pays out more than it takes in each day keeps a reserve of 20 days of that gap × patience. From the ripening day, a patient gang (patience above 0.5) whose ¥$ cover fewer than 30 days of the gap stops waiting and strikes.
 
 ### Reputation
 
