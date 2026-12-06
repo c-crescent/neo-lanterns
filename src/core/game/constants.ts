@@ -88,6 +88,13 @@ export const RULES = {
   /** Sweep path: this many districts outside the core. */
   sweepDistricts: 11,
   dayLimit: 200,
+  // reputation
+  /** Each gang starts with a regard for every other gang, drawn from this range. */
+  relationStartMin: 20,
+  relationStartMax: 30,
+  relationMax: 100,
+  /** Regard lost by the gang whose asset was targeted, per order aimed at it (a merc's job counts for its employer). */
+  relationPenalty: { attack: 5, coup: 5, threaten: 3, bribe: 2 },
   // AI
   aiHireReserveDays: 4,
   logLimit: 200,

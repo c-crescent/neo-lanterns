@@ -5,6 +5,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.4-alpha] - 2026-12-06
+
+### Changed
+
+- Gang headquarters may now spawn in neighbouring districts.
+- Day, credits, crew (idle / whole) and net per day moved from the left column into the header. Hover the net for the take and the crew pay.
+- The left column now starts with every rival's regard for you, and "Hold on the city" is pinned to its bottom.
+
+### Added
+
+- Reputation: every gang starts with a regard of 20 to 30 for each other gang (`GameState.relations`). A gang's regard for you drops when you attack, stage a coup against, threaten or outbid for an asset it holds. Your left column lists every rival's regard. Negotiations to raise it come next.
+
 ## [0.3.3-alpha] - 2026-12-06
 
 ### Changed

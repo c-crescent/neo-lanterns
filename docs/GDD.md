@@ -51,7 +51,7 @@ Gangs have two resources:
 
 ### Gangs and the start
 
-- Each new game generates **4 to 6 gangs** (seeded). Each gets a **unique headquarters district, never the core** (no two start next to each other **(default)**).
+- Each new game generates **4 to 6 gangs** (seeded). Each gets a **unique headquarters district, never the core** (HQs may be in neighbouring districts).
 - **Money and manpower trade off.** Each gang has a seeded **wealth** from 0.5 to 1.5 **(default)**. It starts with `40,000 × wealth` credits and `60 ÷ wealth` members: from 60,000 credits and 40 members (rich, few) to 20,000 credits and 120 members (poor, many).
 - **HQ district:** the **HQ building is worth exactly 200 points** and the gang holds it. The gang also holds **other buildings in the district that bring its total to about 70% (700 points)**, i.e. about 500 points of other buildings **(default: the 700 includes the HQ)**. Because assets are whole, the total is reached as closely as the asset values allow, and never below 600. The rest is street.
 - **Neutral districts:** the street holds **50% to 70%** (random per district). The remaining 30% to 50% is distributed across the gangs, **weighted by how close the district is to each gang's HQ** (closer means a bigger share), with some randomness. No gang starts above 50% in a neutral district.
@@ -105,6 +105,13 @@ Eight **mercs** exist per game (seeded names and stats). They cannot be recruite
 - **Working:** a hired merc does **one job alone** on that day: community, attack, coup, threaten or bribe. No members or credits are needed, even for a bribe (the merc's CHA is the offer). The merc never garrisons: a won asset starts with an empty garrison. At the end of the day the contract ends and the merc is back on the market.
 - **Injury:** after a job a merc may be hurt, more likely when it failed (60% on a failure, 20% on a win, minus 5% / 2% per STE point). An injured merc is out for **3 days** and is never lost for good.
 - **AI:** AI gangs bid on the strongest merc when they have spare credits (bolder the more aggressive they are) and send the merc on the most valuable job it can win.
+
+### Reputation
+
+- Every gang holds a **regard** for every other gang, from 0 to 100. It is directional: `relations[a][b]` is how `a` sees `b`. At the start each is drawn from **20 to 30** **(default)**.
+- Regard falls when a gang **targets an asset another gang holds**. The holder's regard for the aggressor drops by **5 for an attack, 5 for a coup, 3 for a threat and 2 for a bribe aimed at a held official** **(default)**. It counts whether or not the order succeeds, a merc's job counts against its employer, and every gang in a pooled attack is charged. Taking street assets costs nothing.
+- Regard never goes below 0. Nothing raises it yet: **negotiations will**.
+- The player sees how every living rival regards them. The AI does not use regard yet.
 
 ### Combat
 

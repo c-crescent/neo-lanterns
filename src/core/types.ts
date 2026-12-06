@@ -143,6 +143,8 @@ export interface GameState {
   assets: Record<AssetId, Asset>;
   mercs: Record<MercId, Merc>;
   gangs: Record<GangId, Gang>;
+  /** `relations[a][b]`: how gang `a` regards gang `b`, 0 to 100. Not mirrored. It drops when `b` targets `a`'s assets. */
+  relations: Record<GangId, Record<GangId, number>>;
   /** The gang that controls each district, or null. */
   control: Record<DistrictId, GangId | null>;
   player: GangId | null;

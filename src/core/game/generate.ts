@@ -144,7 +144,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, us
 }
 
 /**
- * A new game: the world, 4 to 6 gangs with unique non-adjacent non-core headquarters, every district's
+ * A new game: the world, 4 to 6 gangs with unique non-core headquarters, every district's
  * assets, and the starting influence. The player has not picked a gang yet (status "picking").
  * Same seed + options => identical game.
  */
@@ -159,16 +159,8 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
   const count = Math.min(GANG_TEMPLATES.length, opts.gangCount ?? gRng.int(RULES.gangsMin, RULES.gangsMax));
   const templates = gRng.shuffle(GANG_TEMPLATES).slice(0, count);
   const pool = ids.filter((d) => d !== core);
-  // No two HQs side by side: retry shuffles until one works (a few tries suffice on a 20-district map).
-  let hqs: DistrictId[] = [];
-  for (let attempt = 0; attempt < 200 && hqs.length < count; attempt++) {
-    hqs = [];
-    for (const c of gRng.shuffle(pool)) {
-      if (hqs.length === count) break;
-      if (!hqs.some((h) => world.districts[h]!.neighbors.includes(c))) hqs.push(c);
-    }
-  }
-  for (const c of pool) if (hqs.length < count && !hqs.includes(c)) hqs.push(c); // tiny maps only
+  // HQs may sit in neighbouring districts.
+  const hqs: DistrictId[] = gRng.shuffle(pool).slice(0, count);
   const gangs: Record<GangId, Gang> = {};
   templates.forEach((t, i) => {
     const wealth = RULES.wealthMin + gRng.next() * (RULES.wealthMax - RULES.wealthMin);
@@ -189,6 +181,12 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
     };
   });
   const gl = Object.keys(gangs).sort();
+  const relRng = root.fork("relations");
+  const relations: Record<GangId, Record<GangId, number>> = {};
+  for (const a of gl) {
+    relations[a] = {};
+    for (const b of gl) if (a !== b) relations[a]![b] = relRng.int(RULES.relationStartMin, RULES.relationStartMax);
+  }
 
   // ---- assets
   const aRng = root.fork("assets");
@@ -288,6 +286,7 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
     assets,
     mercs: genMercs(root.fork("mercs"), usedNames),
     gangs,
+    relations,
     control: computeControl({}, assets, gangs, world),
     player: null,
     queue: [],

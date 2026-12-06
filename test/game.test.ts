@@ -35,6 +35,21 @@ describe("game generation", () => {
     expect(generateGame("names")).toEqual(s);
   });
 
+  it("starts every gang with a regard of 20 to 30 for each other gang", () => {
+    for (const seed of ["rel-1", "rel-2", "rel-3"]) {
+      const s = generateGame(seed);
+      const ids = Object.keys(s.gangs);
+      for (const a of ids) {
+        expect(Object.keys(s.relations[a]!).sort()).toEqual(ids.filter((b) => b !== a).sort());
+        for (const v of Object.values(s.relations[a]!)) {
+          expect(Number.isInteger(v)).toBe(true);
+          expect(v).toBeGreaterThanOrEqual(RULES.relationStartMin);
+          expect(v).toBeLessThanOrEqual(RULES.relationStartMax);
+        }
+      }
+    }
+  });
+
   it("is deterministic and plain JSON", () => {
     const a = generateGame("same");
     expect(generateGame("same")).toEqual(a);
@@ -81,7 +96,7 @@ describe("game generation", () => {
     }
   });
 
-  it("places 4-6 gangs on unique, non-core, non-adjacent HQs that start in control", () => {
+  it("places 4-6 gangs on unique, non-core HQs that start in control", () => {
     for (let i = 0; i < 60; i++) {
       const s = generateGame("h" + i);
       const gs = Object.values(s.gangs);
@@ -93,7 +108,6 @@ describe("game generation", () => {
         expect(s.control[g.hq]).toBe(g.id);
         const hq = Object.values(s.assets).find((a) => a.hq && a.holder === g.id)!;
         expect(hq.points).toBe(RULES.hqPoints);
-        for (const o of gs) if (o !== g) expect(s.world.districts[g.hq]!.neighbors).not.toContain(o.hq);
       }
     }
   });
@@ -367,6 +381,52 @@ describe("a day", () => {
   it("scales win thresholds with the district count", () => {
     expect(winThresholds(20)).toEqual({ core: 6, sweep: 11 }); // the core plus 5, or 11 outside it
     expect(winThresholds(4)).toEqual({ core: 4, sweep: 3 }); // capped on a tiny map
+  });
+});
+
+describe("reputation", () => {
+  const rivalAsset = (s: GameState, kind: "building" | "official") =>
+    Object.values(s.assets).find((a) => a.kind === kind && a.holder && a.holder !== "g0")!;
+
+  it("drops the victim's regard for whoever attacks, whether or not the attack works", () => {
+    const s = started("rep-attack");
+    const target = rivalAsset(s, "building");
+    const victim = target.holder!;
+    const q = step(s, { type: "queue", action: { kind: "attack", asset: target.id, members: 1 } });
+    const after = endDay(q, idle);
+    expect(after.relations[victim]!.g0).toBe(s.relations[victim]!.g0! - RULES.relationPenalty.attack);
+    // only the victim's view of the attacker changes
+    expect(after.relations.g0![victim]).toBe(s.relations.g0![victim]);
+  });
+
+  it("charges threats, coups and outbidding a holder, but not bribing a street official", () => {
+    const s0 = started("rep-others");
+    const official = rivalAsset(s0, "official");
+    const victim = official.holder!;
+    const s: GameState = { ...s0, gangs: { ...s0.gangs, g0: { ...s0.gangs.g0!, free: 500, credits: 1e7 } } };
+    const run = (action: QueuedAction) => endDay(step(s, { type: "queue", action }), idle).relations[victim]!.g0!;
+    const start = s.relations[victim]!.g0!;
+    expect(run({ kind: "threaten", asset: official.id, members: threatenCost(official) })).toBe(
+      start - RULES.relationPenalty.threaten,
+    );
+    expect(run({ kind: "coup", asset: official.id, members: 5 })).toBe(start - RULES.relationPenalty.coup);
+    expect(run({ kind: "bribe", asset: official.id, credits: 1e6 })).toBe(start - RULES.relationPenalty.bribe);
+
+    const street = Object.values(s.assets).find((a) => a.holder === null && a.kind === "official")!;
+    const after = endDay(step(s, { type: "queue", action: { kind: "bribe", asset: street.id, credits: 1e6 } }), idle);
+    expect(after.relations).toEqual(s.relations);
+  });
+
+  it("counts an AI gang's attacks too, and never goes below zero", () => {
+    const s0 = started("rep-ai");
+    const target = rivalAsset(s0, "building");
+    const attacker = Object.keys(s0.gangs).find((g) => g !== "g0" && g !== target.holder)!;
+    const s: GameState = {
+      ...s0,
+      relations: { ...s0.relations, [target.holder!]: { ...s0.relations[target.holder!]!, [attacker]: 2 } },
+    };
+    const planner: Planner = (_st, g) => (g.id === attacker ? [{ kind: "attack", asset: target.id, members: 1 }] : []);
+    expect(endDay(s, planner).relations[target.holder!]![attacker]).toBe(0);
   });
 });
 

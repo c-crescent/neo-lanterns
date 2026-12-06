@@ -90,8 +90,33 @@ body {
 .dropdown input {
   width: 100%;
 }
-.end-day {
+.header-right {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.header-stats {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+  white-space: nowrap;
+}
+.header-stats div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+.header-stats dt {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nl-dim);
+}
+.header-stats dd {
+  margin: 0;
+  font-size: 17px;
 }
 .dim {
   color: var(--nl-dim);
@@ -288,6 +313,15 @@ button:disabled {
   flex-direction: column;
   gap: 14px;
   font-size: 14px;
+}
+/* Pinned to the foot of a column; stays in view when the column scrolls. */
+.column .pin-bottom {
+  position: sticky;
+  bottom: -12px;
+  margin: auto -12px -12px;
+  padding: 10px 12px 12px;
+  background: var(--nl-ink);
+  border-top: 1px solid var(--nl-edge);
 }
 .column h2 {
   margin: 0 0 6px;

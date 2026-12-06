@@ -112,6 +112,12 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const refundCredits = (q: Queued) => {
     s.gangs[q.gang]!.credits += reservation(q.action).credits;
   };
+  /** `gang` aimed an order at an asset `victim` holds: the victim thinks less of them. */
+  const offend = (gang: GangId, victim: GangId | null, kind: keyof typeof RULES.relationPenalty) => {
+    if (victim === null || victim === gang) return;
+    const row = s.relations[victim]!;
+    row[gang] = Math.min(RULES.relationMax, Math.max(0, (row[gang] ?? 0) - RULES.relationPenalty[kind]));
+  };
   const dropHolder = (asset: (typeof s.assets)[string]) => {
     if (asset.holder) s.gangs[asset.holder]!.free += asset.garrison; // the old holder's crew goes home
     asset.holder = null;
@@ -165,6 +171,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       const ok =
         asset.holder !== q.gang && (asset.holder === null || s.gangs[asset.holder]!.alive) && offer(q) >= needOf(q);
       if (!ok) refundCredits(q);
+      else offend(q.gang, asset.holder, "bribe");
       return ok;
     });
     if (!qs.length) continue;
@@ -253,6 +260,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         refund(q);
         continue;
       }
+      offend(q.gang, holder, "threaten");
       const chance = Math.min(
         RULES.threatenMaxChance,
         threatenChance(s.assets, q.gang, asset.district) + (q.merc ? q.merc.stats.cha * RULES.mercThreatenPerCha : 0),
@@ -279,6 +287,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         (defender === null || s.gangs[defender]!.alive) &&
         (q.action.kind === "coup") === (asset.kind === "official");
       if (!ok) refund(q);
+      else offend(q.gang, defender, q.action.kind === "coup" ? "coup" : "attack");
       return ok;
     });
     if (!qs.length) continue;

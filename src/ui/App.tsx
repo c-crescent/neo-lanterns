@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { InvalidActionError, generateGame, step, type GameState } from "../core";
 import { CityMap, type Owner } from "./map/CityMap";
-import { DistrictPanel, GameOver, GangPick, LogPanel, StatusPanel, type Dispatch } from "./panels";
+import { DistrictPanel, GameOver, GangPick, HeaderStats, LogPanel, StatusPanel, type Dispatch } from "./panels";
 
 const randomSeed = () => Date.now().toString(36);
 
@@ -102,7 +102,13 @@ export function App() {
                 <label className="dim" htmlFor="seed">
                   Seed
                 </label>
-                <input id="seed" placeholder="random" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} autoFocus />
+                <input
+                  id="seed"
+                  placeholder="random"
+                  value={seedInput}
+                  onChange={(e) => setSeedInput(e.target.value)}
+                  autoFocus
+                />
                 <button className="primary" type="submit">
                   New game
                 </button>
@@ -111,9 +117,12 @@ export function App() {
           </div>
           {error && <span className="error">{error}</span>}
         </nav>
-        <button className="primary end-day" disabled={!playing} onClick={() => dispatch({ type: "end-turn" })}>
-          End day{playing ? ` ${game.day}` : ""}
-        </button>
+        <div className="header-right">
+          {playing && <HeaderStats game={game} />}
+          <button className="primary" disabled={!playing} onClick={() => dispatch({ type: "end-turn" })}>
+            End day{playing ? ` ${game.day}` : ""}
+          </button>
+        </div>
       </header>
 
       <main className="stage">

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   RULES,
   assetIds,
@@ -122,71 +122,86 @@ function describe(s: GameState, q: QueuedAction): string {
   }
 }
 
-/** Left column: your gang, how close you are to winning, recruiting, and today's queue. */
-export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dispatch }) {
-  const [hire, setHire] = useState(10);
-  const [mercsOpen, setMercsOpen] = useState(false);
+/** Your gang's day, credits, crew and net take: the header's at-a-glance readout. */
+export function HeaderStats({ game }: { game: GameState }) {
   const me = game.gangs[game.player!]!;
   const members =
     totalMembers(game.assets, me) +
     game.queue.reduce((n, q) => n + (q.kind === "hire" || q.kind === "reduce" ? 0 : "members" in q ? q.members : 0), 0);
   const income = incomeFor(game, me.id);
   const salary = salaryFor(members + me.pendingHire);
+  const net = income - salary;
+  const broke = me.credits + net < 0;
+  const tip = `Take: +${n1(income)} / day\nCrew pay: −${n0(salary)} / day${broke ? "\nThe stash won't cover the crew's pay: they'll walk." : ""}`;
+  return (
+    <dl className="header-stats">
+      <div>
+        <dt>Gang</dt>
+        <dd>
+          <Dot color={me.color} />
+          {me.name}
+        </dd>
+      </div>
+      <div>
+        <dt>Day</dt>
+        <dd>
+          {game.day} / {RULES.dayLimit}
+        </dd>
+      </div>
+      <div>
+        <dt>Credits</dt>
+        <dd>{n0(me.credits)}</dd>
+      </div>
+      <div>
+        <dt>Crew</dt>
+        <dd title="Idle / whole crew">
+          {n0(me.free)} / {n0(members)}
+        </dd>
+      </div>
+      <div title={tip}>
+        <dt>Net / day</dt>
+        <dd className={net < 0 ? "neg" : ""}>
+          {net >= 0 ? "+" : "−"}
+          {n1(Math.abs(net))}
+          {broke ? " ⚠" : ""}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+/** Left column: your gang, how close you are to winning, recruiting, and today's queue. */
+export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dispatch }) {
+  const [hire, setHire] = useState(10);
+  const [mercsOpen, setMercsOpen] = useState(false);
+  const me = game.gangs[game.player!]!;
   const need = winThresholds(Object.keys(game.world.districts).length);
   const core = coreDistrictId(game.world);
   const held = controlledBy(game.control, me.id);
   const coreHeld = game.control[core] === me.id;
   const sweepHeld = held.length - (coreHeld ? 1 : 0);
-  const net = income - salary;
   const mine = Object.values(game.mercs).filter((m) => m.employer === me.id).length;
   const bidsPlaced = game.queue.filter((q) => q.kind === "bid").length;
 
   return (
     <>
       <section>
-        <h2>
-          <Dot color={me.color} />
-          {me.name}
-        </h2>
+        <h2>Regard for you</h2>
         <dl className="stats">
-          <dt>Day</dt>
-          <dd>
-            {game.day} / {RULES.dayLimit}
-          </dd>
-          <dt>Credits</dt>
-          <dd>{n0(me.credits)}</dd>
-          <dt>Idle crew</dt>
-          <dd>{n0(me.free)}</dd>
-          <dt>Whole crew</dt>
-          <dd>{n0(members)}</dd>
-          <dt>Take / day</dt>
-          <dd>+{n1(income)}</dd>
-          <dt>Crew pay / day</dt>
-          <dd>−{n0(salary)}</dd>
-          <dt>Net / day</dt>
-          <dd className={net < 0 ? "neg" : ""}>
-            {net >= 0 ? "+" : "−"}
-            {n1(Math.abs(net))}
-          </dd>
+          {Object.keys(game.gangs)
+            .sort()
+            .filter((g) => g !== me.id && game.gangs[g]!.alive)
+            .map((g) => (
+              <Fragment key={g}>
+                <dt>
+                  <Dot color={game.gangs[g]!.color} />
+                  {game.gangs[g]!.name}
+                </dt>
+                <dd>{game.relations[g]![me.id]}</dd>
+              </Fragment>
+            ))}
         </dl>
-        {me.credits + net < 0 && <p className="error">The stash won't cover the crew's pay: they'll walk.</p>}
-      </section>
-
-      <section>
-        <h2>Hold on the city</h2>
-        <small>
-          Take the core and {need.core - 1} more districts ({held.length}
-          {coreHeld ? "" : ", core not held"})
-        </small>
-        <div className={`bar${coreHeld && held.length >= need.core ? " done" : ""}`}>
-          <i style={{ width: `${Math.min(100, (held.length / need.core) * 100)}%` }} />
-        </div>
-        <small>
-          Or sweep {need.sweep} districts outside the core ({sweepHeld})
-        </small>
-        <div className={`bar${sweepHeld >= need.sweep ? " done" : ""}`}>
-          <i style={{ width: `${Math.min(100, (sweepHeld / need.sweep) * 100)}%` }} />
-        </div>
+        <small>Rivals think less of you each time you target their assets.</small>
       </section>
 
       <section>
@@ -226,6 +241,23 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="pin-bottom">
+        <h2>Hold on the city</h2>
+        <small>
+          Take the core and {need.core - 1} more districts ({held.length}
+          {coreHeld ? "" : ", core not held"})
+        </small>
+        <div className={`bar${coreHeld && held.length >= need.core ? " done" : ""}`}>
+          <i style={{ width: `${Math.min(100, (held.length / need.core) * 100)}%` }} />
+        </div>
+        <small>
+          Or sweep {need.sweep} districts outside the core ({sweepHeld})
+        </small>
+        <div className={`bar${sweepHeld >= need.sweep ? " done" : ""}`}>
+          <i style={{ width: `${Math.min(100, (sweepHeld / need.sweep) * 100)}%` }} />
+        </div>
       </section>
     </>
   );
