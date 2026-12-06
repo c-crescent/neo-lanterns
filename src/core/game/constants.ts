@@ -126,8 +126,47 @@ export const RULES = {
   ceoLoanInterest: 0.05,
   /** Days between interest payments. */
   ceoLoanInterval: 7,
+  // savings
+  /** Every `savingsInterval` days a gang earns this share of the credits it still holds after salaries... */
+  savingsInterest: 0.05,
+  /** ...on at most this many credits, so hoarding pays but cannot run away. Stays below the CEO loan rate: no free money. */
+  savingsCap: 150_000,
+  savingsInterval: 1,
+  /** Only credits above this earn interest, so a thin purse earns nothing. */
+  savingsFloor: 50_000,
   // AI
   aiHireReserveDays: 4,
+  /** Cautious gangs keep a cushion this many times bigger (x patience) until they have a great advantage. */
+  aiHoard: 3,
+  /** The savings a gang with patience 0.9 (the most cautious) keeps to earn interest; scales down to nothing at patience 0.5. */
+  /** A gang with a full bank fights with this drive (0..1)... */
+  aiFlushFrom: 80,
+  aiFlushDrive: 0.9,
+  /** ...and keeps this share of the bank earning interest, spending the rest. */
+  aiFlushKeep: 0.6,
+  aiSavingsTarget: 90_000,
+  /** Power (members + credits in hires) a gang needs over the strongest rival to strike: 1 + patience x this. */
+  aiAdvantageGate: 1.2,
+  /** Daily chance (x patience) to ask a gang for a truce, to stall for time. */
+  aiTruceAsk: 0.5,
+  /** Garrison posture per point of an asset: base + patience x this. */
+  /** War weariness: from this day, over this many days, a gang's appetite falls by up to `aiWeariness`. */
+  aiWearyFrom: 30,
+  aiWearyDays: 50,
+  aiWeariness: 1,
+  /** From this day, over this many days, a patient gang's advantage gate falls to 1 (it strikes as soon as it leads). */
+  aiRipeFrom: 55,
+  aiRipeDays: 30,
+  /** A gang holding the core and within this many districts of the core win is ganged up on, its assets worth this much more as targets. */
+  aiRunawayGap: 4,
+  aiRunawayFocus: 3,
+  /** A hothead's advantage gate rises by up to this (x aggression) as weariness sets in. */
+  aiFatigue: 0.3,
+  /** Points a patient gang wants in a district (x patience) before it buys officials there. */
+  aiFootholdPoints: 150,
+  /** How much of its garrison posture a weary hothead drops (x aggression x weariness). */
+  aiLax: 0.9,
+  aiPosture: 0.3,
   logLimit: 200,
 } as const;
 

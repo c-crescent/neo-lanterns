@@ -41,6 +41,8 @@ Gangs have two resources:
 
 **Salaries:** every day each member costs **¥$25** **(default)**, free or stationed. ¥$ are whole numbers.
 
+**Savings interest:** every **day** **(default)** each gang earns **5%** **(default)** on the ¥$ it holds after that day's salaries, but only on the part **above ¥$50,000** **(default)** and up to **¥$150,000** **(default)**: at most ¥$5,000 a day, and nothing at all below the floor. It rewards gangs that bank money instead of spending it all. (The payout interval is a setting: it can be set to a week.)
+
 **Unpaid salaries:** when ¥$ run out, members **desert** in proportion to the shortfall. **Free members leave first.** If that is not enough, garrisons leave: smallest assets first (seeded tie-break), and an asset that loses any garrison member reverts to the street, with its remaining members returning to the free pool **(default)**.
 
 **Recruiting:**

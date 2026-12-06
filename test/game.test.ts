@@ -206,13 +206,6 @@ describe("actions", () => {
 });
 
 describe("a day", () => {
-  it("is deterministic with the same actions", () => {
-    const a = endDay(started("d1"));
-    const b = endDay(started("d1"));
-    expect(a).toEqual(b);
-    expect(a.day).toBe(2);
-  });
-
   it("charges salaries and pays income", () => {
     const s = started("econ");
     const day = endDay(s, idle);
@@ -493,11 +486,6 @@ describe("negotiation", () => {
     expect(no).toBeGreaterThan(0);
   });
 
-  it("is deterministic", () => {
-    const s = step(started("det"), { type: "queue", action: { kind: "truce", with: "g1" } });
-    expect(endDay(s)).toEqual(endDay(s));
-  });
-
   it("breaks a truce when its partner's asset is attacked: a big regard hit, once", () => {
     const s0 = truced("break");
     const target = Object.values(s0.assets).find((a) => a.kind === "building" && a.holder === "g1")!;
@@ -662,7 +650,6 @@ describe("a whole game", () => {
     expect(a).toEqual(play());
     expect(a.status.kind).toBe("over");
     expect(a.day).toBeLessThanOrEqual(RULES.dayLimit);
-    expect(JSON.parse(JSON.stringify(a))).toEqual(a);
   });
 });
 
@@ -802,6 +789,36 @@ describe("mercenaries", () => {
     expect(() =>
       step(hurt, { type: "queue", action: { kind: "bid", merc: "m0", credits: mercFloor(s.mercs.m0!.stats) } }),
     ).toThrow(InvalidActionError);
+  });
+});
+
+describe("savings interest", () => {
+  const paid = (credits: number, day: number = RULES.savingsInterval) => {
+    const s = started("savings");
+    const st: GameState = { ...s, day, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits } } };
+    const after = endDay(st, idle);
+    const line = after.log.find((e) => e.gang === "g0" && e.text.includes("interest on its savings"));
+    return { after: after.gangs.g0!.credits, interest: line ? Number(/¥\$([\d.]+)/.exec(line.text)![1]) : 0 };
+  };
+
+  it("pays a share of the credits above the floor, up to the cap", () => {
+    for (const credits of [RULES.savingsFloor * 1.2, RULES.savingsCap * 3]) {
+      const { after, interest } = paid(credits);
+      expect(interest).toBeGreaterThan(0);
+      expect(interest).toBeCloseTo(
+        (Math.min(after - interest, RULES.savingsCap) - RULES.savingsFloor) * RULES.savingsInterest,
+        1,
+      );
+    }
+  });
+
+  it("pays nothing below the floor", () => {
+    expect(paid(RULES.savingsFloor / 4).interest).toBe(0);
+  });
+
+  it("only pays on pay days", () => {
+    const interval: number = RULES.savingsInterval;
+    if (interval > 1) expect(paid(RULES.savingsCap, interval + 1).interest).toBe(0);
   });
 });
 

@@ -16,6 +16,7 @@ import {
   defenceOf,
   distanceMultiplierFor,
   incomeFor,
+  interestFor,
   makeContext,
   minBribe,
   minCommit,
@@ -231,9 +232,12 @@ export function HeaderStats({ game }: { game: GameState }) {
     );
   const income = incomeFor(game, me.id);
   const salary = salaryFor(members + me.pendingHire);
-  const net = income - salary;
-  const broke = me.credits + net < 0;
-  const tip = `Take: +${n1(income)} / day\nCrew pay: −${n0(salary)} / day${broke ? "\nThe stash won't cover the crew's pay: they'll walk." : ""}`;
+  // interest is paid on what is left after the crew's pay, averaged over its payout interval
+  const left = me.credits + income - salary;
+  const interest = interestFor(left) / RULES.savingsInterval;
+  const net = income - salary + interest;
+  const broke = left < 0;
+  const tip = `Take: +${n1(income)} / day\nCrew pay: −${n0(salary)} / day\nSavings interest: +${n1(interest)} / day (${n0(RULES.savingsInterest * 100)}% of what you hold above ¥$${n0(RULES.savingsFloor)}, up to ¥$${n0(RULES.savingsCap)})${broke ? "\nThe stash won't cover the crew's pay: they'll walk." : ""}`;
   return (
     <dl className="header-stats">
       <div>

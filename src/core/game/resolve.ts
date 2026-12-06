@@ -17,6 +17,7 @@ import {
   districtIds,
   gangIds,
   incomeFor,
+  interestFor,
   makeContext,
   pointsHeld,
   assetsByDistrict,
@@ -597,6 +598,17 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       a.garrison = 0;
     }
     say(`${name(g)} could not pay its crew: ${quitting - Math.max(0, need)} members deserted.`, g);
+  }
+
+  // ---- 6b. savings interest, on each pay day: on whatever is left after salaries
+  if (s.day % RULES.savingsInterval === 0) {
+    for (const g of alive) {
+      const gang = s.gangs[g]!;
+      const interest = interestFor(gang.credits);
+      if (interest <= 0) continue;
+      gang.credits = round2(gang.credits + interest);
+      say(`${gang.name} earned ¥$${interest} in interest on its savings.`, g);
+    }
   }
 
   // ---- 7. control again, then eliminations: a gang that controls no district is out for good

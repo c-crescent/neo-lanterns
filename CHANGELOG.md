@@ -5,6 +5,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.2-alpha] - 2026-12-06
+
+### Added
+
+- Savings interest: every day each gang earns 5% on the credits it holds after salaries, counting only the part above 50,000 ¥$ and up to 150,000 ¥$ (so nothing below the floor, at most 5,000 a day). The header's Net / day includes it, and its tooltip explains it.
+- Balance harness: `npm run balance -- [games] [seed-prefix]` plays bot-only games and reports endings, win rates and timing by aggression and wealth, and which orders the bots used. `npm run integrity` replays every bot plan through the player validator and checks state invariants. Both live in `test/balance/`.
+
+### Changed
+
+- AI gangs now use every system: truces, member loans (borrow and return or forfeit), CEO loans and repayments, mercenary bids and jobs (including threats), threats, garrison trimming and withdrawals.
+- Cautious gangs save about 90,000 ¥$, keep heavy garrisons, buy officials only near their foothold, stall with truces, wait for a great advantage before attacking (the bar falls from about day 55 to 85) and go to war once their bank is full from day 80. Aggressive gangs spend nearly everything, strike early, then tire from about day 30 to 80. Any gang near winning the core is ganged up on. All the numbers are in `constants.ts`.
+- Trimmed redundant tests.
+
 ## [0.4.1-alpha] - 2026-12-06
 
 ### Added

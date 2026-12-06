@@ -79,6 +79,12 @@ export function totalMembers(assets: Record<string, Asset>, gang: Gang): number 
   return n;
 }
 
+/** Savings interest on a purse held after salaries: only the part above the floor, up to the cap. */
+export function interestFor(credits: number): number {
+  const base = Math.max(0, Math.min(credits, RULES.savingsCap) - RULES.savingsFloor);
+  return Math.round(base * RULES.savingsInterest * 100) / 100;
+}
+
 /** Whole credits: members x salary per member, rounded up. */
 export const salaryFor = (members: number) => ceilSafe(members * RULES.salaryPerMember);
 
