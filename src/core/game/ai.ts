@@ -83,7 +83,9 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     Object.keys(g.licenses).reduce((n, id) => n + licenceFee(s.assets, g.id, upgradeDef(id)!), 0) / RULES.licenceFeeInterval;
   const deficit = Math.max(0, payroll + feesPerDay - incomeFor(s, g.id));
   const desperate = patience > 0.5 && s.day >= RULES.aiRipeFrom && deficit > 0 && g.credits < deficit * RULES.aiDesperateDays;
-  const strike = ratio >= gate || flush || desperate;
+  // Patient gangs wait, then mobilise everything at once in the late game.
+  const mobilised = patience > 0.5 && s.day >= RULES.aiMobiliseFrom;
+  const strike = ratio >= gate || flush || desperate || mobilised;
 
   // A gang about to take the city is everyone's problem: they stop sparing it and pile on
   const need = winThresholds(districtIds(s.world).length).core;
@@ -101,7 +103,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
     );
   };
   const driven = strike || runaway !== undefined;
-  const drive = flush ? Math.max(aggr, RULES.aiFlushDrive) : driven ? Math.max(aggr, 0.7) : aggr; // a gang that sees its chance fights like a hothead
+  const drive = mobilised ? Math.max(aggr, 0.7) : flush ? Math.max(aggr, RULES.aiFlushDrive) : driven ? Math.max(aggr, 0.7) : aggr; // a gang that sees its chance fights like a hothead
 
   // Truces: it leaves a truced gang's assets alone, unless today it decides to strike.
   const spared = new Set<string>();
@@ -141,13 +143,14 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const reserve = Math.max(hoard, savings) + deficit * RULES.aiDeficitDays * patience;
   let spare = g.credits - reserve; // credits above the cushion: for a merc, then hiring, then bribes
 
-  // bid on the strongest merc it can afford, more boldly the more aggressive it is
-  if (spare > 0 && rng.next() < 0.5 + aggr * 0.4) {
-    const pick = mercIds(s.mercs)
+  // bid on the strongest merc it can afford, more boldly the more aggressive it is (a mobilised gang bids on several)
+  if (spare > 0 && (mobilised || rng.next() < 0.5 + aggr * 0.4)) {
+    const picks = mercIds(s.mercs)
       .map((id) => s.mercs[id]!)
       .filter((m) => mercAvailable(m, s.day + 1))
-      .sort((a, b) => mercStrength(b.stats) - mercStrength(a.stats) || (a.id < b.id ? -1 : 1))[0];
-    if (pick) {
+      .sort((a, b) => mercStrength(b.stats) - mercStrength(a.stats) || (a.id < b.id ? -1 : 1))
+      .slice(0, mobilised ? RULES.aiMobiliseMercs : 1);
+    for (const pick of picks) {
       const bid = Math.round(mercFloor(pick.stats) * (1 + 0.6 * rng.next() * (0.5 + aggr)));
       if (bid <= spare) {
         out.push({ kind: "bid", merc: pick.id, credits: bid });
@@ -207,21 +210,19 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
       armour: 1.3 - 0.8 * aggr,
       cyberware: 0.6 + 0.6 * patience,
     };
-    // one new licence a day, the best value that the fees leave room for
-    const pick = UPGRADES.map((d) => ({ d, price: licencePrice(s.assets, g.id, d), fee: licenceFee(s.assets, g.id, d) }))
-      .filter(
-        (c) =>
-          licenceBlock(g, c.d) === null &&
-          // a module is useless without a bot to fit it to
-          (!c.d.module || hasModel) &&
-          c.price <= budget &&
-          fees + c.fee <= weekly * RULES.aiFeeShare,
-      )
-      .sort((x, y) => want[y.d.category] / y.price - want[x.d.category] / x.price || (x.d.id < y.d.id ? -1 : 1))[0];
-    if (pick) {
+    // new licences, usually one a day: the best value that the fees leave room for
+    const picks = UPGRADES.map((d) => ({ d, price: licencePrice(s.assets, g.id, d), fee: licenceFee(s.assets, g.id, d) }))
+      .filter((c) => licenceBlock(g, c.d) === null && (!c.d.module || hasModel)) // a module is useless without a bot to fit it to
+      .sort((x, y) => want[y.d.category] / y.price - want[x.d.category] / x.price || (x.d.id < y.d.id ? -1 : 1));
+    let bought = 0;
+    for (const pick of picks) {
+      if (bought >= (mobilised ? RULES.aiMobiliseLicences : 1)) break;
+      if (pick.price > budget || fees + pick.fee > weekly * RULES.aiFeeShare) continue;
       out.push({ kind: "license", upgrade: pick.d.id, credits: pick.price });
       budget -= pick.price;
       spare -= pick.price;
+      fees += pick.fee;
+      bought++;
     }
     // bots: the best model it holds, into its HQ and biggest garrisons, while under the cap
     const model = UPGRADES.filter((d) => d.model && g.licenses[d.id] !== undefined).sort(
@@ -260,7 +261,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   }
 
   // hire
-  const hireCap = Math.round(25 + drive * 40);
+  const hireCap = Math.round((25 + drive * 40) * (mobilised ? RULES.aiMobiliseHire : 1));
   if (spare > 0 && free < hireCap) {
     const n = Math.min(hireCap, Math.floor(spare / RULES.hireCost));
     if (n > 0) {
@@ -314,7 +315,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   out.push(...mercJobs());
   // reinforce big assets (and the HQ) up to a posture; cautious gangs fortify more
   // a bored hothead lets its garrisons thin out
-  const posture = (0.04 + patience * RULES.aiPosture) * (1 - RULES.aiLax * g.aggression * weary);
+  const posture = (0.04 + patience * RULES.aiPosture) * (1 - RULES.aiLax * g.aggression * weary) * (mobilised ? RULES.aiMobilisePosture : 1);
   const mine = all.filter((a) => a.holder === g.id).sort((x, y) => y.points - x.points || (x.id < y.id ? -1 : 1));
   for (const a of mine) {
     const want = ceilSafe(posture * a.points * (a.hq ? 1.3 : 1));

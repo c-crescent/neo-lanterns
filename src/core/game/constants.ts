@@ -197,6 +197,15 @@ export const RULES = {
   aiDesperateDays: 30,
   /** Weekly fees may take at most this share of a week's income. */
   aiFeeShare: 0.4,
+  // AI late game: patient gangs (patience above 0.5) mobilise
+  /** From this day a patient gang mobilises: it strikes, and spends and fights with everything it saved up. */
+  aiMobiliseFrom: 80,
+  /** Mobilised, it may bid on this many mercs a day, buy this many licences a day and hire this many times as many members. */
+  aiMobiliseMercs: 3,
+  aiMobiliseLicences: 3,
+  aiMobiliseHire: 2,
+  /** Mobilised, it keeps this share of its garrison posture, freeing the rest to fight. */
+  aiMobilisePosture: 0.4,
   logLimit: 200,
 } as const;
 

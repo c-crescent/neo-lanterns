@@ -17,6 +17,11 @@ Single-player cyberpunk gang-war simulation in the browser. Focus: territory con
 - Core functions are pure: they return new state and leave their input alone. State is plain JSON (tested for the world).
 - `test/determinism.test.ts` must stay green.
 
+## Running balance work
+
+- Do not run a balance sweep (batches of `npm run study`) without the user's permission. Draft a plan first (what to try and why, number of games, expected time) and wait for them to review it.
+- Parallel runs use at most 4 CPU cores. Run no more than 4 worker processes and limit the whole run to 4 cores (on Linux, `taskset -c 0-3`), since one process can use more than one.
+
 ## Commands
 
 `npm install` · `npm run dev` · `npm test` · `npm run typecheck` · `npm run lint`

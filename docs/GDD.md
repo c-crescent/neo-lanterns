@@ -173,6 +173,8 @@ Gangs spend ¥$ on **permanent upgrades**, each **licensed from a corporation**.
 
 **AI money.** Bots count when a gang compares its strength with its rivals'. A gang that pays out more than it takes in each day keeps a reserve of 20 days of that gap × patience. From the ripening day, a patient gang (patience above 0.5) whose ¥$ cover fewer than 30 days of the gap stops waiting and strikes.
 
+**AI late game.** From day 80 a patient gang (patience above 0.5) **mobilises**: it strikes whatever the odds, bids on up to 3 mercs and buys up to 3 licences a day, hires up to twice as many members, and keeps only 40% of its usual garrison posture so the rest can fight.
+
 ### Reputation
 
 - Every gang holds a **regard** for every other gang, from 0 to 100. It is directional: `relations[a][b]` is how `a` sees `b`. At the start each is drawn from **20 to 30** **(default)**.
