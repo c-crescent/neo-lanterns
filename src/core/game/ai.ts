@@ -2,6 +2,7 @@ import type { Rng } from "../rng/rng";
 import type { Asset, GameState, Gang, QueuedAction } from "../types";
 import { RULES } from "./constants";
 import {
+  activeTruce,
   assetIds,
   assetsByDistrict,
   ceilSafe,
@@ -34,6 +35,16 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const by = assetsByDistrict(s.assets);
   const all = assetIds(s.assets).map((id) => s.assets[id]!);
   let free = g.free;
+
+  // Truces: it leaves a truced gang's assets alone, unless today it decides to strike.
+  const spared = new Set<string>();
+  for (const t of s.truces) {
+    const other = t.a === g.id ? t.b : t.b === g.id ? t.a : null;
+    if (!other || !s.gangs[other]!.alive || !activeTruce(s.truces, g.id, other, s.day)) continue;
+    const dislike = 1 - (s.relations[g.id]?.[other] ?? 0) / RULES.relationMax;
+    if (rng.next() >= g.aggression * RULES.aiBetrayRate * dislike) spared.add(other);
+  }
+  const sparedAsset = (a: Asset) => a.holder !== null && spared.has(a.holder);
 
   const reserve = salaryFor(totalMembers(s.assets, g)) * RULES.aiHireReserveDays + 6000;
   let spare = g.credits - reserve; // credits above the cushion: for a merc, then hiring, then bribes
@@ -71,7 +82,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
       const power = mercStrength(m.stats);
       let best: { value: number; act: QueuedAction } | null = null;
       for (const a of all) {
-        if (a.holder === g.id || (a.holder !== null && !s.gangs[a.holder]!.alive)) continue;
+        if (a.holder === g.id || (a.holder !== null && !s.gangs[a.holder]!.alive) || sparedAsset(a)) continue;
         const take = (value: number, act: QueuedAction) => {
           if (!best || value > best.value) best = { value, act };
         };
@@ -120,6 +131,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
           a.holder !== null &&
           a.holder !== g.id &&
           s.gangs[a.holder]!.alive &&
+          !sparedAsset(a) &&
           distanceMultiplierFor(ctx, g.id, a.district) <= 2,
       )
       .map((a) => {

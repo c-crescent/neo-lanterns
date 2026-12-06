@@ -110,8 +110,18 @@ Eight **mercs** exist per game (seeded names and stats). They cannot be recruite
 
 - Every gang holds a **regard** for every other gang, from 0 to 100. It is directional: `relations[a][b]` is how `a` sees `b`. At the start each is drawn from **20 to 30** **(default)**.
 - Regard falls when a gang **targets an asset another gang holds**. The holder's regard for the aggressor drops by **5 for an attack, 5 for a coup, 3 for a threat and 2 for a bribe aimed at a held official** **(default)**. It counts whether or not the order succeeds, a merc's job counts against its employer, and every gang in a pooled attack is charged. Taking street assets costs nothing.
-- Regard never goes below 0. Nothing raises it yet: **negotiations will**.
-- The player sees how every living rival regards them. The AI does not use regard yet.
+- Regard never goes below 0 or above 100. Negotiations raise it (see below).
+- The player sees how every living rival regards them. The AI uses regard only to decide whether to break a truce.
+
+### Negotiation
+
+The player opens the panel from the Regard section, picks any number of rivals and queues proposals. They sit in today's moves (cancellable) and are answered **at the end of the day**. Only the player proposes for now; AI gangs make no truces among themselves.
+
+- **Truce.** The chance is `5% + 60% × their regard for you (0 to 1) + 80% × your share of all points in the city`, clamped to 5%-95% **(default)**. On success the truce runs **7 days starting tomorrow**: neither gang should attack the other. A refusal shuts that gang's door for **3 days**. Only one truce per pair. When a truce runs its course, regard rises by **15 on both sides**.
+- **Breaking a truce.** Any attack, coup, threat or bribe aimed at a held asset of the partner while the truce is in force breaks it. The order still resolves, and the victim's regard for the breaker drops by **30** instead of the usual penalty. The AI honours truces, but each day a truced AI gang may strike: chance `0.1 × aggression × (1 − its regard for you)`.
+- **Borrow.** Under a truce that lasts past today, a gang lends members from its free pool for the rest of the truce. The lender spares **10% of its free members at regard 0 up to 50% at regard 100** and asks a deposit of **3 hire costs per member at regard 0 down to 1 at regard 100**. The deposit is reserved when you queue the request. The members join your free pool at once; you pay their wages, and the lender stops paying them.
+- **Settling.** When the truce ends the borrower returns the same number of members (free ones first, then garrisons, smallest assets first). Success: deposit back and the lender's regard **+8**. If you cannot return them all, you return what you can, **lose the deposit** and the lender's regard falls by **15**. You may also **return early** (same reward) or **keep them** (the lender keeps the deposit, regard −15).
+- **Broken truce.** A loan ends at once: the members go back; if the borrower broke the truce the lender keeps the deposit, if the lender broke it the deposit is refunded. A gang that is eliminated ends its loans and truces: the survivor keeps or recovers the deposit.
 
 ### Combat
 

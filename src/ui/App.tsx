@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { InvalidActionError, generateGame, step, type GameState } from "../core";
 import { CityMap, type Owner } from "./map/CityMap";
 import { DistrictPanel, GameOver, GangPick, HeaderStats, LogPanel, StatusPanel, type Dispatch } from "./panels";
@@ -13,9 +13,14 @@ export function App() {
   const [seedInput, setSeedInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  // The latest state, so a panel can send several orders in a row before React re-renders.
+  const latest = useRef(game);
+  latest.current = game;
   const dispatch: Dispatch = (action) => {
     try {
-      setGame(step(game, action)); // outside an updater, so a rejected order is caught here
+      const next = step(latest.current, action); // outside an updater, so a rejected order is caught here
+      latest.current = next;
+      setGame(next);
       setError(null);
     } catch (e) {
       if (!(e instanceof InvalidActionError)) throw e;

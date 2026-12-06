@@ -5,6 +5,10 @@ import {
   assetsByDistrict,
   endDay,
   generateGame,
+  Rng,
+  planGang,
+  loanTerms,
+  truceChance,
   bribePrice,
   makeContext,
   mercFloor,
@@ -427,6 +431,196 @@ describe("reputation", () => {
     };
     const planner: Planner = (_st, g) => (g.id === attacker ? [{ kind: "attack", asset: target.id, members: 1 }] : []);
     expect(endDay(s, planner).relations[target.holder!]![attacker]).toBe(0);
+  });
+});
+
+describe("negotiation", () => {
+  const withRegard = (s: GameState, of: string, about: string, v: number): GameState => ({
+    ...s,
+    relations: { ...s.relations, [of]: { ...s.relations[of]!, [about]: v } },
+  });
+  /** g0 and g1 truced from day 1 to 7. */
+  const truced = (seed: string): GameState => ({
+    ...started(seed),
+    truces: [{ a: "g0", b: "g1", from: 1, until: 7 }],
+  });
+  /** ...with g1 having lent g0 five members. */
+  const loaned = (seed: string): GameState => {
+    const s = truced(seed);
+    return {
+      ...s,
+      gangs: {
+        ...s.gangs,
+        g0: { ...s.gangs.g0!, free: s.gangs.g0!.free + 5 },
+        g1: { ...s.gangs.g1!, free: s.gangs.g1!.free - 5 },
+      },
+      loans: [{ id: "g1>g0@1", lender: "g1", borrower: "g0", members: 5, deposit: 3000, until: 7 }],
+    };
+  };
+
+  it("makes a truce likelier with more regard and more of the city, within bounds", () => {
+    const s = started("chance");
+    const lo = truceChance(withRegard(s, "g1", "g0", 0), "g0", "g1");
+    const hi = truceChance(withRegard(s, "g1", "g0", 100), "g0", "g1");
+    expect(hi).toBeGreaterThan(lo);
+    expect(lo).toBeGreaterThanOrEqual(RULES.truceMinChance);
+    expect(hi).toBeLessThanOrEqual(RULES.truceMaxChance);
+    const grab = { ...s.assets };
+    for (const a of Object.values(grab)) if (a.holder !== "g0") grab[a.id] = { ...a, holder: "g0" };
+    expect(truceChance({ ...s, assets: grab }, "g0", "g1")).toBeGreaterThan(truceChance(s, "g0", "g1"));
+  });
+
+  it("answers a proposal at the end of the day: a truce for a week, or a refusal and a cooldown", () => {
+    let yes = 0;
+    let no = 0;
+    for (let i = 0; i < 40; i++) {
+      let s = withRegard({ ...started("ask"), rng: [i + 1, 7, 11, 13] }, "g1", "g0", 60);
+      s = step(s, { type: "queue", action: { kind: "truce", with: "g1" } });
+      expect(() => step(s, { type: "queue", action: { kind: "truce", with: "g1" } })).toThrow(InvalidActionError);
+      const after = endDay(s, idle);
+      if (after.truces.length) {
+        yes++;
+        expect(after.truces[0]).toMatchObject({ from: 2, until: 1 + RULES.truceDays });
+        expect(() => step(after, { type: "queue", action: { kind: "truce", with: "g1" } })).toThrow(InvalidActionError);
+      } else {
+        no++;
+        expect(after.refusedUntil.g1!.g0).toBe(2 + RULES.truceCooldownDays);
+        expect(() => step(after, { type: "queue", action: { kind: "truce", with: "g1" } })).toThrow(/will not talk/);
+      }
+    }
+    expect(yes).toBeGreaterThan(0);
+    expect(no).toBeGreaterThan(0);
+  });
+
+  it("is deterministic", () => {
+    const s = step(started("det"), { type: "queue", action: { kind: "truce", with: "g1" } });
+    expect(endDay(s)).toEqual(endDay(s));
+  });
+
+  it("breaks a truce when its partner's asset is attacked: a big regard hit, once", () => {
+    const s0 = truced("break");
+    const target = Object.values(s0.assets).find((a) => a.kind === "building" && a.holder === "g1")!;
+    const s: GameState = { ...s0, gangs: { ...s0.gangs, g0: { ...s0.gangs.g0!, free: 500 } } };
+    const q = step(s, { type: "queue", action: { kind: "attack", asset: target.id, members: 3 } });
+    const after = endDay(q, idle);
+    expect(after.truces).toHaveLength(0);
+    expect(after.relations.g1!.g0).toBe(Math.max(0, s.relations.g1!.g0! - RULES.truceBreakPenalty));
+  });
+
+  it("makes an AI gang leave a truced partner alone while it likes them", () => {
+    const s0 = withRegard(truced("honour"), "g1", "g0", 100);
+    const s: GameState = { ...s0, gangs: { ...s0.gangs, g1: { ...s0.gangs.g1!, aggression: 0.9, free: 400 } } };
+    for (let i = 0; i < 20; i++) {
+      const plan = planGang(s, s.gangs.g1!, makeContext(s), Rng.fromSeed("plan" + i));
+      for (const a of plan) if ("asset" in a) expect(s.assets[a.asset]!.holder).not.toBe("g0");
+    }
+  });
+
+  it("lets a truce run its course: regard rises on both sides", () => {
+    let s = truced("course");
+    for (let i = 0; i < RULES.truceDays; i++) s = endDay(s, idle);
+    expect(s.truces).toHaveLength(0);
+    const start = truced("course");
+    expect(s.relations.g1!.g0).toBe(start.relations.g1!.g0! + RULES.truceKeptBonus);
+    expect(s.relations.g0!.g1).toBe(start.relations.g0!.g1! + RULES.truceKeptBonus);
+  });
+
+  it("lends more for less to a friendlier gang", () => {
+    const s = started("terms");
+    const cold = loanTerms(withRegard(s, "g1", "g0", 0), "g1", "g0");
+    const warm = loanTerms(withRegard(s, "g1", "g0", 100), "g1", "g0");
+    expect(warm.max).toBeGreaterThan(cold.max);
+    expect(warm.perMember).toBeLessThan(cold.perMember);
+  });
+
+  it("needs a truce to borrow, and a deposit that matches the terms", () => {
+    const s0 = started("need");
+    const terms = loanTerms(s0, "g1", "g0");
+    const action = { kind: "borrow" as const, from: "g1", members: 1, credits: terms.perMember };
+    expect(() => step(s0, { type: "queue", action })).toThrow(/truce/);
+    const s = { ...s0, truces: [{ a: "g0", b: "g1", from: 1, until: 7 }] };
+    expect(() => step(s, { type: "queue", action: { ...action, credits: 1 } })).toThrow(/deposit/);
+    expect(() => step(s, { type: "queue", action: { ...action, members: terms.max + 1 } })).toThrow(/at most/);
+    const q = step(s, { type: "queue", action });
+    expect(q.gangs.g0!.credits).toBe(s.gangs.g0!.credits - terms.perMember);
+    expect(step(q, { type: "cancel", index: 0 }).gangs.g0!.credits).toBe(s.gangs.g0!.credits);
+  });
+
+  it("moves the members and holds the deposit when a loan is made", () => {
+    const s = withRegard(truced("lend"), "g1", "g0", 80);
+    const terms = loanTerms(s, "g1", "g0");
+    const n = Math.min(3, terms.max);
+    const q = step(s, {
+      type: "queue",
+      action: { kind: "borrow", from: "g1", members: n, credits: n * terms.perMember },
+    });
+    const base = endDay(s, idle);
+    const after = endDay(q, idle);
+    expect(after.loans).toEqual([
+      { id: "g1>g0@1", lender: "g1", borrower: "g0", members: n, deposit: n * terms.perMember, until: 7 },
+    ]);
+    expect(after.gangs.g0!.free - base.gangs.g0!.free).toBe(n);
+    expect(base.gangs.g1!.free - after.gangs.g1!.free).toBe(n);
+  });
+
+  it("gets the deposit back and a better name when the members go back", () => {
+    const s = loaned("back");
+    const q = step(s, { type: "queue", action: { kind: "return", loan: "g1>g0@1" } });
+    const base = endDay(s, idle);
+    const after = endDay(q, idle);
+    expect(after.loans).toHaveLength(0);
+    expect(after.gangs.g0!.credits - base.gangs.g0!.credits).toBeGreaterThan(2900); // the deposit, less five wages saved
+    expect(after.relations.g1!.g0).toBe(s.relations.g1!.g0! + RULES.loanReturnBonus);
+    expect(after.gangs.g1!.free - base.gangs.g1!.free).toBe(5);
+  });
+
+  it("lets you keep the members: the lender keeps the deposit and thinks worse of you", () => {
+    const s = loaned("keep");
+    const q = step(s, { type: "queue", action: { kind: "forfeit", loan: "g1>g0@1" } });
+    const base = endDay(s, idle);
+    const after = endDay(q, idle);
+    expect(after.loans).toHaveLength(0);
+    expect(after.gangs.g1!.credits - base.gangs.g1!.credits).toBe(3000);
+    expect(after.relations.g1!.g0).toBe(Math.max(0, s.relations.g1!.g0! - RULES.loanDefaultPenalty));
+    expect(after.gangs.g0!.free).toBe(base.gangs.g0!.free);
+  });
+
+  it("settles a loan at the end of its truce, and takes the members from garrisons when free ones run out", () => {
+    let s = loaned("expire");
+    s = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, free: 0 } } };
+    const held = Object.values(s.assets)
+      .filter((a) => a.holder === "g0")
+      .reduce((n, a) => n + a.garrison, 0);
+    expect(held).toBeGreaterThan(5);
+    for (let i = 0; i < RULES.truceDays; i++) s = endDay(s, idle);
+    expect(s.loans).toHaveLength(0);
+    expect(s.relations.g1!.g0).toBeGreaterThan(loaned("expire").relations.g1!.g0!);
+  });
+
+  it("forfeits the deposit when the borrower cannot return everything", () => {
+    let s = loaned("short");
+    const assets = { ...s.assets };
+    for (const a of Object.values(assets)) if (a.holder === "g0") assets[a.id] = { ...a, garrison: 0 };
+    s = {
+      ...s,
+      assets,
+      gangs: { ...s.gangs, g0: { ...s.gangs.g0!, free: 2 } },
+      loans: [{ ...s.loans[0]!, members: 10_000 }], // more than it could ever muster
+    };
+    for (let i = 0; i < RULES.truceDays; i++) s = endDay(s, idle);
+    expect(s.loans).toHaveLength(0);
+    expect(s.log.some((e) => e.text.includes("lost the deposit"))).toBe(true);
+  });
+
+  it("ends a loan at once when the borrower breaks the truce", () => {
+    const s0 = loaned("breakloan");
+    const target = Object.values(s0.assets).find((a) => a.kind === "building" && a.holder === "g1")!;
+    const s: GameState = { ...s0, gangs: { ...s0.gangs, g0: { ...s0.gangs.g0!, free: 500 } } };
+    const q = step(s, { type: "queue", action: { kind: "attack", asset: target.id, members: 3 } });
+    const after = endDay(q, idle);
+    expect(after.truces).toHaveLength(0);
+    expect(after.loans).toHaveLength(0);
+    expect(after.log.some((e) => e.text.includes("lost the deposit"))).toBe(true);
   });
 });
 

@@ -3,6 +3,8 @@ import type { GameState, GangId, QueuedAction } from "../types";
 import { RULES } from "./constants";
 import { endDay } from "./resolve";
 import {
+  activeTruce,
+  loanTerms,
   makeContext,
   mercAvailable,
   mercBribeNeed,
@@ -12,6 +14,7 @@ import {
   minCommit,
   reservation,
   threatenCost,
+  truceBetween,
 } from "./rules";
 
 /** What the player can do. Everything else (AI gangs, resolution) happens inside `end-turn`. */
@@ -50,6 +53,35 @@ export function validate(s: GameState, act: Action): string | null {
     if (!Number.isInteger(q.credits) || q.credits < 1) return "Bid at least 1 credit";
     if (q.credits < mercFloor(m.stats)) return `${m.name} will not work for less than ${mercFloor(m.stats)} credits`;
     return q.credits <= me.credits ? null : "Not enough credits";
+  }
+  if (q.kind === "truce") {
+    const other = s.gangs[q.with];
+    if (!other || other.id === me.id) return "No such gang";
+    if (!other.alive) return "That gang is gone";
+    if (truceBetween(s.truces, me.id, other.id)) return "You already have a truce";
+    if (s.queue.some((x) => x.kind === "truce" && x.with === q.with)) return "Already proposed";
+    const until = s.refusedUntil[other.id]?.[me.id] ?? 0;
+    return s.day < until ? `${other.name} will not talk until day ${until}` : null;
+  }
+  if (q.kind === "borrow") {
+    const lender = s.gangs[q.from];
+    if (!lender || lender.id === me.id) return "No such gang";
+    if (!lender.alive) return "That gang is gone";
+    const truce = activeTruce(s.truces, me.id, lender.id, s.day);
+    if (!truce || truce.until <= s.day) return "You need a truce that lasts past today";
+    if (s.queue.some((x) => x.kind === "borrow" && x.from === q.from)) return "Already asked that gang";
+    if (!Number.isInteger(q.members) || q.members < 1) return "Borrow at least 1 member";
+    const terms = loanTerms(s, lender.id, me.id);
+    if (q.members > terms.max) return `${lender.name} will lend at most ${terms.max}`;
+    if (q.credits !== q.members * terms.perMember) return `The deposit is ${q.members * terms.perMember} credits`;
+    return q.credits <= me.credits ? null : "Not enough credits";
+  }
+  if (q.kind === "return" || q.kind === "forfeit") {
+    const loan = s.loans.find((l) => l.id === q.loan);
+    if (!loan || loan.borrower !== me.id) return "No such loan";
+    return s.queue.some((x) => (x.kind === "return" || x.kind === "forfeit") && x.loan === q.loan)
+      ? "Already decided"
+      : null;
   }
   if (q.kind === "deploy") return validateDeploy(s, me.id, q);
   const asset = s.assets[q.asset];

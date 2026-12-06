@@ -95,6 +95,30 @@ export const RULES = {
   relationMax: 100,
   /** Regard lost by the gang whose asset was targeted, per order aimed at it (a merc's job counts for its employer). */
   relationPenalty: { attack: 5, coup: 5, threaten: 3, bribe: 2 },
+  // negotiation
+  truceDays: 7,
+  /** Days a gang that refused a truce will not hear the asker. */
+  truceCooldownDays: 3,
+  /** Truce chance: base + regardWeight x regard (0..1) + shareWeight x your share of the city's points, clamped. */
+  truceBase: 0.05,
+  truceRegardWeight: 0.6,
+  truceShareWeight: 0.8,
+  truceMinChance: 0.05,
+  truceMaxChance: 0.95,
+  /** Regard both gangs gain when a truce runs its course. */
+  truceKeptBonus: 15,
+  /** Regard the victim loses for the gang that breaks a truce (instead of the usual penalty). */
+  truceBreakPenalty: 30,
+  /** A lender spares this share of its free members at regard 0 and at regard 100. */
+  loanShareLow: 0.1,
+  loanShareHigh: 0.5,
+  /** Deposit per member, in hire costs, at regard 0 and at regard 100. */
+  loanDepositLow: 3,
+  loanDepositHigh: 1,
+  loanReturnBonus: 8,
+  loanDefaultPenalty: 15,
+  /** AI: daily chance (x aggression x how little it likes them) that a truced gang strikes. */
+  aiBetrayRate: 0.1,
   // AI
   aiHireReserveDays: 4,
   logLimit: 200,

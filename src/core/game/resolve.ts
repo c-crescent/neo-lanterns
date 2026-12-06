@@ -1,10 +1,11 @@
 import { clone } from "../clone";
 import { Rng } from "../rng/rng";
-import type { AssetId, GameState, GangId, Merc, MercId, QueuedAction } from "../types";
+import type { AssetId, GameState, GangId, Loan, Merc, MercId, QueuedAction, Truce } from "../types";
 import { planGang } from "./ai";
 import { RULES } from "./constants";
 import { personName } from "./names";
 import {
+  activeTruce,
   assetIds,
   casualties,
   ceilSafe,
@@ -32,6 +33,8 @@ import {
   mercInjuryChance,
   mercStrength,
   threatenChance,
+  truceBetween,
+  truceChance,
   minBribe,
   totalMembers,
   winThresholds,
@@ -64,6 +67,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const threatRng = rng.fork("threaten");
   const coupRng = rng.fork("coup");
   const mercRng = rng.fork("mercs");
+  const diplomacyRng = rng.fork("diplomacy");
   const ctx = makeContext(s); // start-of-day distances and officials: the cost shown when queuing is the cost paid
   const say = (text: string, gang?: GangId) => s.log.push({ day: s.day, text, ...(gang ? { gang } : {}) });
   const name = (g: GangId) => s.gangs[g]!.name;
@@ -74,6 +78,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const alive = gangIds(s.gangs).filter((g) => s.gangs[g]!.alive);
   const queued: Queued[] = [];
   const bids: { gang: GangId; merc: MercId; credits: number }[] = [];
+  const diplomacy: { gang: GangId; action: QueuedAction }[] = [];
   const sent = new Set<MercId>(); // mercs working today
   const won = new Set<MercId>(); // ...and the ones whose job succeeded
   const holderAtStart = (a: AssetId) => s.assets[a]?.holder ?? null;
@@ -90,7 +95,14 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       }
     }
     for (const action of plan) {
-      if (action.kind === "bid") {
+      if (
+        action.kind === "truce" ||
+        action.kind === "borrow" ||
+        action.kind === "return" ||
+        action.kind === "forfeit"
+      ) {
+        diplomacy.push({ gang: g, action });
+      } else if (action.kind === "bid") {
         bids.push({ gang: g, merc: action.merc, credits: action.credits });
       } else if (action.kind === "deploy") {
         const m = s.mercs[action.merc];
@@ -113,10 +125,20 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     s.gangs[q.gang]!.credits += reservation(q.action).credits;
   };
   /** `gang` aimed an order at an asset `victim` holds: the victim thinks less of them. */
+  const breaches: { truce: Truce; breaker: GangId }[] = [];
+  const bumpRegard = (from: GangId, about: GangId, delta: number) => {
+    const row = s.relations[from]!;
+    row[about] = Math.min(RULES.relationMax, Math.max(0, (row[about] ?? 0) + delta));
+  };
   const offend = (gang: GangId, victim: GangId | null, kind: keyof typeof RULES.relationPenalty) => {
     if (victim === null || victim === gang) return;
-    const row = s.relations[victim]!;
-    row[gang] = Math.min(RULES.relationMax, Math.max(0, (row[gang] ?? 0) - RULES.relationPenalty[kind]));
+    const truce = activeTruce(s.truces, gang, victim, s.day);
+    if (truce) {
+      s.truces = s.truces.filter((t) => t !== truce);
+      breaches.push({ truce, breaker: gang });
+      say(`${name(gang)} broke its truce with ${name(victim)}.`, gang);
+    }
+    bumpRegard(victim, gang, -(truce ? RULES.truceBreakPenalty : RULES.relationPenalty[kind]));
   };
   const dropHolder = (asset: (typeof s.assets)[string]) => {
     if (asset.holder) s.gangs[asset.holder]!.free += asset.garrison; // the old holder's crew goes home
@@ -365,6 +387,132 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     }
   }
 
+  // ---- 4c. diplomacy: loans and truces that end, returns, new loans, then truce proposals
+  const giveBack = (loan: Loan): number => {
+    const b = s.gangs[loan.borrower]!;
+    let need = loan.members;
+    const fromFree = Math.min(need, b.free);
+    b.free -= fromFree;
+    need -= fromFree;
+    const held = assetIds(s.assets)
+      .map((id) => s.assets[id]!)
+      .filter((a) => a.holder === b.id)
+      .sort((x, y) => x.points - y.points || (x.id < y.id ? -1 : 1));
+    for (const a of held) {
+      if (need <= 0) break;
+      const take = Math.min(need, a.garrison - 1); // a garrison keeps one member while there is another way
+      if (take > 0) {
+        a.garrison -= take;
+        need -= take;
+      }
+    }
+    for (const a of held) {
+      if (need <= 0) break;
+      if (a.garrison <= 0 || a.holder !== b.id) continue;
+      const take = Math.min(need, a.garrison);
+      need -= take;
+      b.free += a.garrison - take; // the rest of that garrison goes back to the pool
+      a.holder = null;
+      a.garrison = 0;
+    }
+    s.gangs[loan.lender]!.free += loan.members - need;
+    return loan.members - need;
+  };
+  type Ending = "return" | "forfeit" | "borrower-broke" | "lender-broke";
+  const settle = (loan: Loan, how: Ending) => {
+    s.loans = s.loans.filter((l) => l !== loan);
+    const lender = s.gangs[loan.lender]!;
+    const borrower = s.gangs[loan.borrower]!;
+    const pair = `${lender.name} and ${borrower.name}`;
+    if (how === "forfeit") {
+      lender.credits += loan.deposit;
+      bumpRegard(loan.lender, loan.borrower, -RULES.loanDefaultPenalty);
+      say(`${borrower.name} kept ${loan.members} of ${lender.name}'s members and lost the deposit.`, loan.borrower);
+      return;
+    }
+    const returned = giveBack(loan);
+    if (how === "lender-broke") {
+      borrower.credits += loan.deposit;
+      say(`${pair} ended their loan: ${returned} members went home and the deposit was refunded.`, loan.borrower);
+    } else if (how === "borrower-broke" || returned < loan.members) {
+      lender.credits += loan.deposit;
+      if (how === "return") bumpRegard(loan.lender, loan.borrower, -RULES.loanDefaultPenalty);
+      say(
+        `${borrower.name} gave back ${returned} of ${loan.members} members and lost the deposit to ${lender.name}.`,
+        loan.borrower,
+      );
+    } else {
+      borrower.credits += loan.deposit;
+      bumpRegard(loan.lender, loan.borrower, RULES.loanReturnBonus);
+      say(
+        `${borrower.name} returned ${loan.members} members to ${lender.name} and got the deposit back.`,
+        loan.borrower,
+      );
+    }
+  };
+  const loanOf = (id: string) => s.loans.find((l) => l.id === id);
+  for (const g of order)
+    for (const d of diplomacy.filter((x) => x.gang === g)) {
+      const a = d.action;
+      if (a.kind !== "return" && a.kind !== "forfeit") continue;
+      const loan = loanOf(a.loan);
+      if (loan && loan.borrower === g) settle(loan, a.kind);
+    }
+  // a broken truce ends its loans
+  for (const loan of [...s.loans]) {
+    if (truceBetween(s.truces, loan.lender, loan.borrower)) continue;
+    const breach = breaches.find(
+      (b) => [b.truce.a, b.truce.b].includes(loan.lender) && [b.truce.a, b.truce.b].includes(loan.borrower),
+    );
+    settle(loan, breach?.breaker === loan.borrower ? "borrower-broke" : "lender-broke");
+  }
+  // a truce that ran its course
+  for (const t of [...s.truces]) {
+    if (t.until !== s.day) continue;
+    for (const loan of s.loans.filter((l) => truceBetween([t], l.lender, l.borrower))) settle(loan, "return");
+    s.truces = s.truces.filter((x) => x !== t);
+    bumpRegard(t.a, t.b, RULES.truceKeptBonus);
+    bumpRegard(t.b, t.a, RULES.truceKeptBonus);
+    say(`The truce between ${name(t.a)} and ${name(t.b)} ran its course.`, t.a);
+  }
+  for (const g of order)
+    for (const d of diplomacy.filter((x) => x.gang === g)) {
+      const a = d.action;
+      if (a.kind !== "borrow") continue;
+      const lender = s.gangs[a.from]!;
+      const truce = activeTruce(s.truces, g, a.from, s.day);
+      if (!truce || truce.until <= s.day || !lender.alive || lender.free < a.members) {
+        s.gangs[g]!.credits += a.credits;
+        say(`${lender.name} would not lend ${name(g)} ${a.members} members.`, g);
+        continue;
+      }
+      lender.free -= a.members;
+      s.gangs[g]!.free += a.members;
+      s.loans.push({
+        id: `${a.from}>${g}@${s.day}`,
+        lender: a.from,
+        borrower: g,
+        members: a.members,
+        deposit: a.credits,
+        until: truce.until,
+      });
+      say(`${lender.name} lent ${name(g)} ${a.members} members until day ${truce.until}.`, g);
+    }
+  for (const g of order)
+    for (const d of diplomacy.filter((x) => x.gang === g)) {
+      const a = d.action;
+      if (a.kind !== "truce") continue;
+      const target = s.gangs[a.with]!;
+      if (!target.alive || truceBetween(s.truces, g, a.with)) continue;
+      if (diplomacyRng.next() < truceChance(s, g, a.with)) {
+        s.truces.push({ a: g, b: a.with, from: s.day + 1, until: s.day + RULES.truceDays });
+        say(`${target.name} agreed to a truce with ${name(g)} for ${RULES.truceDays} days.`, g);
+      } else {
+        (s.refusedUntil[a.with] ??= {})[g] = s.day + 1 + RULES.truceCooldownDays;
+        say(`${target.name} turned down a truce with ${name(g)}.`, g);
+      }
+    }
+
   // ---- 5. control, then income and recruits
   s.control = computeControl(s.control, s.assets, s.gangs, s.world);
   for (const g of alive) {
@@ -419,6 +567,10 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     for (const id of assetIds(s.assets))
       if (s.assets[id]!.holder === g) Object.assign(s.assets[id]!, { holder: null, garrison: 0 });
     for (const id of mercIds(s.mercs)) if (s.mercs[id]!.employer === g) s.mercs[id]!.employer = null;
+    for (const loan of s.loans.filter((l) => l.borrower === g || l.lender === g))
+      s.gangs[loan.borrower === g ? loan.lender : loan.borrower]!.credits += loan.deposit; // a dead gang's crew is gone
+    s.loans = s.loans.filter((l) => l.borrower !== g && l.lender !== g);
+    s.truces = s.truces.filter((t) => t.a !== g && t.b !== g);
     say(`${gang.name} is finished: it controls no district.`, g);
   }
   s.control = computeControl(s.control, s.assets, s.gangs, s.world);

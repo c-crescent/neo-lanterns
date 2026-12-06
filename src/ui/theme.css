@@ -699,3 +699,19 @@ select {
 .share li.out .share-name {
   text-decoration: line-through;
 }
+
+/* ---- negotiation panel (overlay) */
+.overlay > .talks-panel {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.talks-panel .mercs {
+  max-height: 28vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+.talks-panel h2 {
+  margin-top: 10px;
+}

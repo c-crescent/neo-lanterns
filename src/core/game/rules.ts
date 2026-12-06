@@ -1,4 +1,4 @@
-import type { Asset, DistrictId, GameState, Gang, GangId, Merc, MercStats, QueuedAction, World } from "../types";
+import type { Asset, DistrictId, GameState, Gang, GangId, Merc, MercStats, QueuedAction, Truce, World } from "../types";
 import { RULES, TRAIT_INCOME, TRAIT_RECRUIT } from "./constants";
 
 /** Math.ceil that ignores float noise like 6.000000000000001. */
@@ -228,12 +228,63 @@ export const mercInjuryChance = (st: MercStats, success: boolean): number =>
 
 export const mercIds = (mercs: Record<string, Merc>) => Object.keys(mercs).sort();
 
+// ---- negotiation
+
+const lerp = (lo: number, hi: number, t: number) => lo + (hi - lo) * Math.max(0, Math.min(1, t));
+
+/** The truce between two gangs (in force or about to start), if any. */
+export const truceBetween = (truces: readonly Truce[], x: GangId, y: GangId): Truce | undefined =>
+  truces.find((t) => (t.a === x && t.b === y) || (t.a === y && t.b === x));
+
+/** The truce between two gangs if it is in force on `day`. */
+export const activeTruce = (truces: readonly Truce[], x: GangId, y: GangId, day: number): Truce | undefined => {
+  const t = truceBetween(truces, x, y);
+  return t && t.from <= day && day <= t.until ? t : undefined;
+};
+
+/** A gang's share (0..1) of all the points in the city. */
+export function influenceShare(assets: Record<string, Asset>, gang: GangId): number {
+  let mine = 0;
+  let all = 0;
+  for (const id of assetIds(assets)) {
+    all += assets[id]!.points;
+    if (assets[id]!.holder === gang) mine += assets[id]!.points;
+  }
+  return all > 0 ? mine / all : 0;
+}
+
+/** Chance `target` agrees to a truce with `asker`: its regard for them, and how much of the city they hold. */
+export function truceChance(s: Pick<GameState, "assets" | "relations">, asker: GangId, target: GangId): number {
+  const regard = (s.relations[target]?.[asker] ?? 0) / RULES.relationMax;
+  const p =
+    RULES.truceBase + RULES.truceRegardWeight * regard + RULES.truceShareWeight * influenceShare(s.assets, asker);
+  return Math.max(RULES.truceMinChance, Math.min(RULES.truceMaxChance, p));
+}
+
+/** What `lender` will lend `borrower`: the most members, and the deposit per member. Friendlier means more for less. */
+export function loanTerms(
+  s: Pick<GameState, "relations" | "gangs">,
+  lender: GangId,
+  borrower: GangId,
+): { max: number; perMember: number } {
+  const t = (s.relations[lender]?.[borrower] ?? 0) / RULES.relationMax;
+  return {
+    max: Math.floor(s.gangs[lender]!.free * lerp(RULES.loanShareLow, RULES.loanShareHigh, t)),
+    perMember: ceilSafe(RULES.hireCost * lerp(RULES.loanDepositLow, RULES.loanDepositHigh, t)),
+  };
+}
+
 /** Members and credits an action takes out of the pool the moment it is queued. */
 export function reservation(a: QueuedAction): { members: number; credits: number } {
   switch (a.kind) {
     case "withdraw":
     case "reduce":
+    case "truce":
+    case "return":
+    case "forfeit":
       return { members: 0, credits: 0 };
+    case "borrow":
+      return { members: 0, credits: a.credits };
     case "hire":
       return { members: 0, credits: a.members * RULES.hireCost };
     case "bribe":

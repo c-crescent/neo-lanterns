@@ -120,7 +120,39 @@ export type QueuedAction =
   /** Take members off a garrison (at least 1 stays); they rejoin the free pool at the start of the day. */
   | { kind: "reduce"; asset: AssetId; members: number }
   | { kind: "withdraw"; asset: AssetId }
-  | { kind: "hire"; members: number };
+  | { kind: "hire"; members: number }
+  /** Ask a gang for a truce. Reserves nothing; the answer comes at the end of the day. */
+  | { kind: "truce"; with: GangId }
+  /** Borrow members from a gang you are truced with. `credits` is the deposit, reserved now (see `loanTerms`). */
+  | { kind: "borrow"; from: GangId; members: number; credits: number }
+  /** Give a loan's members back early: deposit refunded, the lender thinks better of you. */
+  | { kind: "return"; loan: LoanId }
+  /** Keep a loan's members: the lender keeps the deposit and thinks worse of you. */
+  | { kind: "forfeit"; loan: LoanId };
+
+/**
+ * A truce: neither gang attacks the other on days `from` to `until` (inclusive). Targeting the partner
+ * breaks it. `a` asked, `b` agreed.
+ */
+export interface Truce {
+  a: GangId;
+  b: GangId;
+  from: number;
+  until: number;
+}
+
+export type LoanId = string;
+
+/** Members on loan to a gang for the length of a truce. The deposit is held until they are returned. */
+export interface Loan {
+  id: LoanId;
+  lender: GangId;
+  borrower: GangId;
+  members: number;
+  deposit: number;
+  /** Day the loan ends: the last day of its truce. */
+  until: number;
+}
 
 export interface GameEvent {
   day: number;
@@ -145,6 +177,11 @@ export interface GameState {
   gangs: Record<GangId, Gang>;
   /** `relations[a][b]`: how gang `a` regards gang `b`, 0 to 100. Not mirrored. It drops when `b` targets `a`'s assets. */
   relations: Record<GangId, Record<GangId, number>>;
+  /** Truces in force or about to start. */
+  truces: Truce[];
+  loans: Loan[];
+  /** `refusedUntil[target][asker]`: the first day `asker` may propose a truce to `target` again. */
+  refusedUntil: Record<GangId, Record<GangId, number>>;
   /** The gang that controls each district, or null. */
   control: Record<DistrictId, GangId | null>;
   player: GangId | null;

@@ -5,6 +5,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0-alpha] - 2026-12-06
+
+### Added
+
+- Negotiations: a Negotiate button in the Regard section opens a panel where you pick any number of rivals and propose a truce or a loan of members. Proposals are queued and answered at the end of the day.
+- Truce: a week without attacks, with a chance from their regard for you and your share of the city. A refusal closes the door for 3 days. Keeping the truce raises regard on both sides; breaking it costs the victim's regard heavily. AI gangs honour truces but may betray one, more likely the more aggressive they are and the less they like you.
+- Borrow: under a truce a gang lends members for the rest of it for a deposit. A friendlier lender lends more and asks less. Return them (or keep them, losing the deposit) when you like; at the end of the truce they go back automatically, and a shortfall loses the deposit.
+
 ## [0.3.5-alpha] - 2026-12-06
 
 ### Changed

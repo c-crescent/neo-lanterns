@@ -22,6 +22,10 @@ import {
   salaryFor,
   strengthPerMember,
   totalMembers,
+  truceBetween,
+  truceChance,
+  loanTerms,
+  activeTruce,
   winThresholds,
   type Asset,
   type DayContext,
@@ -100,6 +104,16 @@ function describe(s: GameState, q: QueuedAction): string {
     const a = s.assets[q.asset]!;
     return `${s.mercs[q.merc]!.name}: ${ORDER_LABEL[q.order].toLowerCase()} ${a.name}, ${s.world.districts[a.district]!.name}`;
   }
+  if (q.kind === "truce") return `Propose a truce to ${s.gangs[q.with]!.name}`;
+  if (q.kind === "borrow")
+    return `Borrow ${q.members} members from ${s.gangs[q.from]!.name} (${n0(q.credits)} deposit)`;
+  if (q.kind === "return" || q.kind === "forfeit") {
+    const loan = s.loans.find((l) => l.id === q.loan);
+    const from = loan ? s.gangs[loan.lender]!.name : "a gang";
+    return q.kind === "return"
+      ? `Send ${loan?.members ?? 0} borrowed members back to ${from}`
+      : `Keep ${loan?.members ?? 0} members from ${from} and lose the deposit`;
+  }
   const a = s.assets[q.asset]!;
   const where = `${a.name}, ${s.world.districts[a.district]!.name}`;
   switch (q.kind) {
@@ -127,7 +141,11 @@ export function HeaderStats({ game }: { game: GameState }) {
   const me = game.gangs[game.player!]!;
   const members =
     totalMembers(game.assets, me) +
-    game.queue.reduce((n, q) => n + (q.kind === "hire" || q.kind === "reduce" ? 0 : "members" in q ? q.members : 0), 0);
+    game.queue.reduce(
+      (n, q) =>
+        n + (q.kind === "hire" || q.kind === "reduce" || q.kind === "borrow" ? 0 : "members" in q ? q.members : 0),
+      0,
+    );
   const income = incomeFor(game, me.id);
   const salary = salaryFor(members + me.pendingHire);
   const net = income - salary;
@@ -174,6 +192,7 @@ export function HeaderStats({ game }: { game: GameState }) {
 export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dispatch }) {
   const [hire, setHire] = useState(10);
   const [mercsOpen, setMercsOpen] = useState(false);
+  const [talksOpen, setTalksOpen] = useState(false);
   const me = game.gangs[game.player!]!;
   const need = winThresholds(Object.keys(game.world.districts).length);
   const core = coreDistrictId(game.world);
@@ -197,12 +216,19 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
                   <Dot color={game.gangs[g]!.color} />
                   {game.gangs[g]!.name}
                 </dt>
-                <dd>{game.relations[g]![me.id]}</dd>
+                <dd title={truceNote(game, me.id, g)}>
+                  {truceBetween(game.truces, me.id, g) ? "🕊 " : ""}
+                  {game.relations[g]![me.id]}
+                </dd>
               </Fragment>
             ))}
         </dl>
-        <small>Rivals think less of you each time you target their assets.</small>
+        <div className="row">
+          <button onClick={() => setTalksOpen(true)}>Negotiate</button>
+          <small>Rivals think less of you each time you target their assets.</small>
+        </div>
       </section>
+      {talksOpen && <NegotiationPanel game={game} dispatch={dispatch} onClose={() => setTalksOpen(false)} />}
 
       <section>
         <h2>Recruit</h2>
@@ -260,6 +286,151 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
         </div>
       </section>
     </>
+  );
+}
+
+/** What the truce with a gang looks like today, for a tooltip or a row. */
+function truceNote(game: GameState, me: string, other: string): string {
+  const t = truceBetween(game.truces, me, other);
+  if (t) return t.from > game.day ? `Truce starts day ${t.from}, ends day ${t.until}` : `Truce until day ${t.until}`;
+  const until = game.refusedUntil[other]?.[me] ?? 0;
+  return game.day < until ? `Will not talk until day ${until}` : "";
+}
+
+/** Choose gangs, then ask for a truce or a loan. Answers come at the end of the day. */
+function NegotiationPanel({ game, dispatch, onClose }: { game: GameState; dispatch: Dispatch; onClose: () => void }) {
+  const me = game.player!;
+  const [picked, setPicked] = useState<string[]>([]);
+  const [asks, setAsks] = useState<Record<string, number>>({});
+  const rivals = Object.keys(game.gangs)
+    .sort()
+    .filter((g) => g !== me && game.gangs[g]!.alive);
+  const chosen = rivals.filter((g) => picked.includes(g));
+  const toggle = (g: string) => setPicked(picked.includes(g) ? picked.filter((x) => x !== g) : [...picked, g]);
+  const canAsk = chosen.filter((g) => validate(game, { type: "queue", action: { kind: "truce", with: g } }) === null);
+  const myLoans = game.loans.filter((l) => l.borrower === me);
+  const decided = (id: string) =>
+    game.queue.some((q) => (q.kind === "return" || q.kind === "forfeit") && q.loan === id);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <section className="talks-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="merc-head">
+          <h2>Negotiations</h2>
+          <button onClick={onClose}>Close</button>
+        </div>
+        <p className="hint">
+          Pick the gangs to talk to. Proposals sit in today&apos;s moves and are answered when the day ends. Breaking a
+          truce costs you dearly with the gang you wrong.
+        </p>
+        <ul className="mercs">
+          {rivals.map((g) => {
+            const gang = game.gangs[g]!;
+            const note = truceNote(game, me, g);
+            return (
+              <li key={g} className="merc">
+                <label className="asset-head">
+                  <span className="asset-name">
+                    <input type="checkbox" checked={picked.includes(g)} onChange={() => toggle(g)} />{" "}
+                    <Dot color={gang.color} />
+                    {gang.name}
+                  </span>
+                  <span className="asset-meta">
+                    regard {game.relations[g]![me]} · truce chance {Math.round(truceChance(game, me, g) * 100)}%
+                  </span>
+                </label>
+                {note && <div className="asset-meta">{note}</div>}
+              </li>
+            );
+          })}
+        </ul>
+
+        <h2>Truce</h2>
+        <p className="hint">
+          Seven days with no attacks either way. The chance grows with their regard for you and your share of the city;
+          it lifts regard on both sides if it holds. A refusal shuts that gang&apos;s door for {RULES.truceCooldownDays}{" "}
+          days.
+        </p>
+        <button
+          disabled={canAsk.length === 0}
+          onClick={() => canAsk.forEach((g) => dispatch({ type: "queue", action: { kind: "truce", with: g } }))}
+        >
+          Propose a truce{canAsk.length > 0 ? ` to ${canAsk.length} gang${canAsk.length > 1 ? "s" : ""}` : ""}
+        </button>
+
+        <h2>Borrow members</h2>
+        <p className="hint">
+          Under a truce a gang lends members for the rest of it, for a deposit. You pay their wages. Send them back
+          before the truce ends to get the deposit back and a better name; keep them, or fall short, and the lender
+          keeps the deposit.
+        </p>
+        {chosen.length === 0 && <small>Pick a gang above.</small>}
+        {chosen.map((g) => {
+          const gang = game.gangs[g]!;
+          const truce = activeTruce(game.truces, me, g, game.day);
+          const ok = truce !== undefined && truce.until > game.day;
+          if (!ok)
+            return (
+              <div key={g} className="row">
+                <Dot color={gang.color} />
+                <small>{gang.name}: needs a truce in force.</small>
+              </div>
+            );
+          const terms = loanTerms(game, g, me);
+          const n = Math.min(asks[g] ?? 1, Math.max(1, terms.max));
+          const action: QueuedAction = { kind: "borrow", from: g, members: n, credits: n * terms.perMember };
+          const why = validate(game, { type: "queue", action });
+          return (
+            <div key={g} className="row">
+              <Dot color={gang.color} />
+              <span>{gang.name}</span>
+              <NumberField
+                value={n}
+                onChange={(v) => setAsks({ ...asks, [g]: v })}
+                label={`Members from ${gang.name}`}
+              />
+              <button
+                disabled={why !== null}
+                title={why ?? undefined}
+                onClick={() => dispatch({ type: "queue", action })}
+              >
+                Borrow for {n0(action.credits)}
+              </button>
+              <small>
+                up to {terms.max} · {n0(terms.perMember)} each
+              </small>
+            </div>
+          );
+        })}
+
+        <h2>Loans you hold</h2>
+        {myLoans.length === 0 ? (
+          <small>None.</small>
+        ) : (
+          myLoans.map((l) => (
+            <div key={l.id} className="row">
+              <Dot color={game.gangs[l.lender]!.color} />
+              <span>
+                {l.members} from {game.gangs[l.lender]!.name} · due day {l.until} · deposit {n0(l.deposit)}
+              </span>
+              <button
+                disabled={decided(l.id)}
+                onClick={() => dispatch({ type: "queue", action: { kind: "return", loan: l.id } })}
+              >
+                Return now
+              </button>
+              <button
+                disabled={decided(l.id)}
+                title="Keep the members; the lender keeps your deposit and thinks worse of you."
+                onClick={() => dispatch({ type: "queue", action: { kind: "forfeit", loan: l.id } })}
+              >
+                Keep them
+              </button>
+            </div>
+          ))
+        )}
+      </section>
+    </div>
   );
 }
 

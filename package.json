@@ -1,7 +1,7 @@
 {
   "name": "neo-lanterns",
   "private": true,
-  "version": "0.3.5-alpha",
+  "version": "0.4.0-alpha",
   "type": "module",
   "scripts": {
     "dev": "vite",
