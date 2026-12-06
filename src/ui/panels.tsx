@@ -381,15 +381,17 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
       <section>
         <h2>Upgrades</h2>
         <div className="row">
+          <span>
+            <small>
+              {licences} licence{licences === 1 ? "" : "s"} · bots {myBots} / {botCap(game.control, me.id)}
+            </small>
+          </span>
           <button
             title="License weapons, armour, cyberware, bots and more from the corporations."
             onClick={() => setUpgradesOpen(true)}
           >
             Licences &amp; bots
           </button>
-          <small>
-            {licences} licence{licences === 1 ? "" : "s"} · bots {myBots} / {botCap(game.control, me.id)}
-          </small>
         </div>
       </section>
       {upgradesOpen && <UpgradesPanel game={game} dispatch={dispatch} onClose={() => setUpgradesOpen(false)} />}
@@ -640,9 +642,7 @@ function MercPanel({ game, dispatch, onClose }: { game: GameState; dispatch: Dis
                         </>
                       ) : !mercAvailable(m, game.day) ? (
                         `laid up until day ${m.injuredUntil}`
-                      ) : (
-                        "for hire"
-                      )}
+                      ) : null}
                     </span>
                   </div>
                   <div className="asset-meta">{m.description}</div>

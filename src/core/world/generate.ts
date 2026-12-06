@@ -9,7 +9,7 @@ import {
   type CellAdjacency,
   type Pt,
 } from "./voronoi";
-import { DISTRICT_PREFIX, DISTRICT_SUFFIX } from "./names";
+import { DISTRICT_PREFIX, DISTRICT_SINGLE, DISTRICT_SUFFIX, SINGLE_WORD_CHANCE } from "./names";
 
 /** Shortest border (as a fraction of one grid cell) that counts as a connection. */
 const MIN_BORDER = 0.15;
@@ -132,10 +132,15 @@ function genDistricts(rng: Rng, count: number): District[] {
   const slots = [...ring, ...outer.slice(0, total - 1 - ring.length)].sort((p, q) => p.row - q.row || p.col - q.col);
 
   const traitRng = rng.fork("traits");
+  const nameRng = rng.fork("names");
   const usedNames = new Set<string>([CENTER_NAME]);
   const others: District[] = slots.map((slot, i) => {
     let name: string;
-    do name = `${rng.pick(DISTRICT_PREFIX)} ${rng.pick(DISTRICT_SUFFIX)}`;
+    do
+      name =
+        nameRng.next() < SINGLE_WORD_CHANCE
+          ? nameRng.pick(DISTRICT_SINGLE)
+          : `${nameRng.pick(DISTRICT_PREFIX)} ${nameRng.pick(DISTRICT_SUFFIX)}`;
     while (usedNames.has(name));
     usedNames.add(name);
     const jitter = isRing(slot) ? 0.3 : 0.6;

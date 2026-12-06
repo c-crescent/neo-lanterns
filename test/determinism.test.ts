@@ -50,7 +50,7 @@ describe("world generation", () => {
   // Golden snapshot: fails if worldgen changes output for a known seed.
   // That is expected when generation changes on purpose: update the snapshot.
   it("matches golden fingerprint", () => {
-    expect(fingerprint(generateWorld("golden"))).toMatchInlineSnapshot(`"c01e2b18"`);
+    expect(fingerprint(generateWorld("golden"))).toMatchInlineSnapshot(`"3c90336a"`);
   });
 });
 

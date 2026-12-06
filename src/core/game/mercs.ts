@@ -83,7 +83,7 @@ export const MERC_TEMPLATES: readonly { name: string; description: string; stats
   },
   {
     name: "Long Dong Long",
-    description: "You too can be like him, minus the looks, or impressive cock.",
+    description: "You too can be like him, minus the looks, and impressive cock.",
     stats: { pow: 8, cha: 8, int: 5, tec: 4, ste: 2 },
   },
   {

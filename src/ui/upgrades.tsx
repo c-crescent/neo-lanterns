@@ -50,7 +50,7 @@ const CATEGORY_LABEL: Record<UpgradeDef["category"], string> = {
   weapons: "Weapons",
   armour: "Armour",
   cyberware: "Cyberware",
-  "war-bots": "War bots",
+  "war-bots": "War Bot",
   grenades: "Grenades",
   vehicles: "Vehicles",
 };
@@ -163,7 +163,9 @@ export function UpgradesPanel({
 }) {
   const me = game.gangs[game.player!]!;
   const bots = botsOf(game.warbots, me.id);
-  const corps = [...new Set(UPGRADES.map((u) => u.corp))].sort();
+  const [type, setType] = useState<UpgradeDef["category"] | "all">("all");
+  const listed = type === "all" ? UPGRADES : UPGRADES.filter((u) => u.category === type);
+  const corps = [...new Set(listed.map((u) => u.corp))].sort();
   const fees = Object.keys(me.licenses)
     .sort()
     .reduce((n, id) => n + licenceFee(game.assets, me.id, upgradeDef(id)!), 0);
@@ -184,6 +186,16 @@ export function UpgradesPanel({
           Licences start working tomorrow. Your credits: ¥${n0(me.credits)} · weekly fees ¥${n0(fees)} · bots{" "}
           {bots.length} / {botCap(game.control, me.id)} (¥${n0(botUpkeep(bots))} a day).
         </p>
+        <div className="row list-tools">
+          <select value={type} onChange={(e) => setType(e.target.value as typeof type)} aria-label="Upgrade type">
+            <option value="all">All types</option>
+            {Object.entries(CATEGORY_LABEL).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="upgrades-body">
           {corps.map((corp) => {
             const discount = holdsCeoOf(game.assets, me.id, corp);
@@ -194,7 +206,7 @@ export function UpgradesPanel({
                   {discount && <small title="You hold this corporation's CEO seat"> · your CEO: −{pc(RULES.ceoLicenceDiscount)}</small>}
                 </h2>
                 <ul className="mercs">
-                  {UPGRADES.filter((u) => u.corp === corp).map((u) => {
+                  {listed.filter((u) => u.corp === corp).map((u) => {
                     const price = licencePrice(game.assets, me.id, u);
                     const fee = licenceFee(game.assets, me.id, u);
                     const due = me.licenses[u.id];
@@ -216,10 +228,14 @@ export function UpgradesPanel({
                         {queued && <div className="asset-meta">Licence planned</div>}
                         {due === undefined && !queued && (
                           <div className="row">
+                            {why && (
+                              <span>
+                                <small>{why}</small>
+                              </span>
+                            )}
                             <button disabled={why !== null} title={why ?? undefined} onClick={() => dispatch({ type: "queue", action })}>
                               License
                             </button>
-                            {why && <small>{why}</small>}
                           </div>
                         )}
                       </li>
