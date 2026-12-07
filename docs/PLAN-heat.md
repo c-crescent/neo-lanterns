@@ -199,7 +199,7 @@ Because AI gangs also draw raids, expect the overall tempo of AI wars to slow. T
 | `src/core/game/actions.ts` | Validation for `payoff` and `settle` |
 | `src/core/game/ai.ts` | Heat budget, payoff, warrant response, attack target weighting |
 | `src/core/index.ts` | Export new module if I put the SHPD helpers in a new `src/core/game/shpd.ts` (recommended, to keep `resolve.ts` from growing further: it is already 867 lines) |
-| `src/ui/panels.tsx` | SHPD row and rival tier tags in "Regard for you", Payoff control, warrant tag on asset rows |
+| `src/ui/panels.tsx` | Separate SHPD card and rival tier tags in "Regard for you" (takes a new `selected` prop from `App.tsx`), Payoff control, warrant tag on asset rows |
 | `src/ui/*` (other) | Header pill, map overlay, district panel |
 | `test/*` | See section 12 |
 | `test/balance/*` | Heat metrics in the harness (see 13) |
