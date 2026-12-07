@@ -9,6 +9,13 @@ const TILE_SCALE = 0.7;
 
 const f1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Heat colour: cool blue-white as the SHPD notices you, red as it closes in (full red at 50). */
+function heatColour(heat: number): string {
+  const k = Math.min(1, heat / 50);
+  const mix = (a: number, b: number) => Math.round(a + (b - a) * k);
+  return `rgb(${mix(110, 255)},${mix(190, 42)},${mix(255, 74)})`;
+}
+
 /** Cheap stable hash so each district's pattern is offset differently (neighbours never line up). */
 function hash(s: string): number {
   let h = 2166136261;
@@ -61,6 +68,8 @@ export interface CityMapProps {
   world: World;
   /** District id -> controlling gang (omitted or missing = no controller). */
   owners?: Record<string, Owner | undefined>;
+  /** District id -> the player's heat there. When given, the map shows a heat overlay. */
+  heat?: Record<string, number>;
   selected: string | null;
   onSelect: (id: string) => void;
 }
@@ -90,7 +99,7 @@ const SharedDefs = memo(function SharedDefs() {
   );
 });
 
-export function CityMap({ world, owners, selected, onSelect }: CityMapProps) {
+export function CityMap({ world, owners, heat, selected, onSelect }: CityMapProps) {
   const geos = useMemo(() => geometry(world.districts), [world.districts]);
 
   return (
@@ -123,6 +132,7 @@ export function CityMap({ world, owners, selected, onSelect }: CityMapProps) {
           cy={cy}
           selected={selected === d.id}
           owner={owners?.[d.id]}
+          heat={heat ? (heat[d.id] ?? 0) : null}
           corners={d.cell}
           onSelect={onSelect}
         />
@@ -138,11 +148,13 @@ interface CellProps {
   cy: number;
   selected: boolean;
   owner: Owner | undefined;
+  /** The player's heat here, or null when the overlay is off. */
+  heat: number | null;
   corners: readonly (readonly [number, number])[];
   onSelect: (id: string) => void;
 }
 
-const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, onSelect }: CellProps) {
+const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, heat, corners, onSelect }: CellProps) {
   const h = SEAL / 2;
   const c = 6; // seal corner chamfer
   const label = TRAIT_LABEL[d.traits[0]!.trait];
@@ -174,6 +186,21 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, o
           stroke={owner.color}
           strokeOpacity=".9"
           strokeWidth="5"
+          strokeLinejoin="round"
+          clipPath={`url(#cm-c-${d.id})`}
+        />
+      )}
+      {heat !== null && heat > 0 && (
+        <polygon
+          className="heat-wash"
+          points={points}
+          pointerEvents="none"
+          fill={heatColour(heat)}
+          fillOpacity={f1(0.12 + 0.4 * Math.min(1, heat / 50))}
+          stroke={heatColour(heat)}
+          strokeOpacity=".9"
+          strokeWidth="4"
+          strokeDasharray="14 8"
           strokeLinejoin="round"
           clipPath={`url(#cm-c-${d.id})`}
         />
@@ -226,6 +253,11 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, corners, o
       <text className="lbl sub" x={f1(cx)} y={f1(cy + 52)}>
         {label.zh}
       </text>
+      {heat !== null && heat > 0 && (
+        <text className="lbl heat" x={f1(cx)} y={f1(cy - 26)} style={{ fill: heatColour(heat) }}>
+          ◈ {heat}
+        </text>
+      )}
       {owner && (
         <text className="lbl owner" x={f1(cx)} y={f1(cy + 70)} fill={owner.color}>
           {owner.hq ? "★ " : ""}

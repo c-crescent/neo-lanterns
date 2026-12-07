@@ -196,7 +196,7 @@ The player opens the panel from the Regard section, picks any number of rivals a
 
 ### Heat and the SHPD
 
-*Status: designed, not yet implemented (phase 0 has added the state and constants only). The full plan is `docs/PLAN-heat.md`; numbers live in `RULES.heat` and `TRAIT_POLICING`.*
+*Status: heat gains, cooling, tiers and their display are implemented (phase 1). Warrants, raids, payoff, lockdown and the AI's use of heat are designed but not yet active. The full plan is `docs/PLAN-heat.md`; numbers live in `RULES.heat` and `TRAIT_POLICING`.*
 
 The **Shanghai Police Department (SHPD)** is an independent faction, **not a gang**: it has no members or ¥$, holds no assets, never appears in `gangs`, `relations`, `truces` or `control`, and cannot win, lose or be negotiated with. It answers **heat**.
 
@@ -272,7 +272,7 @@ A **street asset** that several gangs go for is a strength contest between the g
 7. **Income:** each controlled district pays its controller **¥$2,000** a day **(default)**, times the district's blended trait multiplier (see Traits), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
 8. **Bot upkeep**, then **salaries**, are paid; any shortfall causes **desertion** (a gang that cannot pay upkeep scraps bots first, cheapest first). Then **licence fees** that fall due are paid or the licence lapses, and **savings interest** is earned.
 8b. **Bots ordered today arrive**, if their garrison still has a ganger and the gang is under its cap; otherwise the ¥$ are refunded.
-8c. **Heat is settled** (planned): the day's heat is added, payoffs and cooling applied, tiers and lockdowns updated, and the SHPD issues tomorrow's warrants.
+7b. **Heat is settled:** yesterday's heat cools, the day's gains are added, and tiers are updated (and, planned, lockdowns, and the SHPD issues tomorrow's warrants). Runs after eliminations, so a finished gang's heat is cleared.
 9. Win and loss are checked, then the day advances.
 
 There are **no passive takeovers** in this version: assets change hands only through actions.
@@ -306,5 +306,5 @@ The core has **no buildings**. Its assets are **10 officials** worth 1,000 point
 - [ ] Gang AI, with per-gang aggression
 - [ ] Territory UI: gang pick screen, action queue, End Turn, ownership on the map, district asset list
 - [x] Upgrades: corporate licences, war bots with modules, upgrade AI, Licences & bots panel (prices, fees and AI spending still to be tuned)
-- [ ] Heat and the SHPD (`docs/PLAN-heat.md`): [x] phase 0 state and constants; [ ] heat gains and decay; [ ] warrants and raids; [ ] payoff and AI; [ ] lockdown; [ ] balance
+- [ ] Heat and the SHPD (`docs/PLAN-heat.md`): [x] phase 0 state and constants; [x] heat gains, decay, tiers and display (phase 1); [ ] warrants and raids; [ ] payoff and AI; [ ] lockdown; [ ] balance
 - [ ] Trait effects, events, saves and replay

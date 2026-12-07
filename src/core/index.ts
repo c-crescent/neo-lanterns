@@ -6,6 +6,7 @@ export * from "./game/generate";
 export * from "./game/mercs";
 export * from "./game/upgrades";
 export * from "./game/rules";
+export * from "./game/shpd";
 export * from "./game/actions";
 export * from "./game/ai";
 export { endDay, type Planner } from "./game/resolve";

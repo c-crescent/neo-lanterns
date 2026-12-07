@@ -306,7 +306,7 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
     refusedUntil: {},
     control: computeControl({}, assets, gangs, world),
     heat: Object.fromEntries(gl.map((g) => [g, {}])),
-    shpd: { warrants: [], escalation: {}, lockdowns: [], nextWarrant: 1 },
+    shpd: { warrants: [], escalation: {}, lockdowns: [], tiers: {}, nextWarrant: 1 },
     player: null,
     queue: [],
     rng: root.fork("sim").state(),

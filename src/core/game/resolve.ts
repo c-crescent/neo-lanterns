@@ -4,6 +4,7 @@ import type { AssetId, GameState, GangId, Loan, Merc, MercId, QueuedAction, Truc
 import { planGang } from "./ai";
 import { RULES } from "./constants";
 import { personName } from "./names";
+import { heatGain, heatMultiplier, heatTier, heatTotal, mercQuiet, precinctHolders, settleHeat, tierRank } from "./shpd";
 import { upgradeDef } from "./upgrades";
 import {
   activeTruce,
@@ -87,6 +88,17 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const name = (g: GangId) => s.gangs[g]!.name;
   const districtOf = (a: AssetId) => s.world.districts[s.assets[a]!.district]!.name;
   const controlBefore = { ...s.control };
+  // heat: gains are collected while the day resolves (policing as it stood at dawn) and settled in step 7b
+  const precincts = precinctHolders(s.assets);
+  const heatLedger: Record<GangId, Record<string, number>> = {};
+  const loud = new Set<GangId>(); // gangs that ordered an attack, coup, threat or a bribe aimed at a held official
+  const warm = (gang: GangId, district: string, base: number, merc?: Merc) => {
+    if (base <= 0) return;
+    const d = s.world.districts[district]!;
+    const gain = heatGain(base, heatMultiplier(d, precincts[district] ?? [], gang), merc ? mercQuiet(merc.stats.ste) : 0);
+    const row = (heatLedger[gang] ??= {});
+    row[district] = (row[district] ?? 0) + gain;
+  };
 
   // ---- 1. everyone queues; reserved members and credits come out of the pools now
   const alive = gangIds(s.gangs).filter((g) => s.gangs[g]!.alive);
@@ -289,7 +301,13 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       const ok =
         asset.holder !== q.gang && (asset.holder === null || s.gangs[asset.holder]!.alive) && offer(q) >= needOf(q);
       if (!ok) refundCredits(q);
-      else offend(q.gang, asset.holder, "bribe");
+      else {
+        offend(q.gang, asset.holder, "bribe");
+        if (asset.holder !== null) {
+          loud.add(q.gang);
+          warm(q.gang, asset.district, RULES.heat.gain.bribe, q.merc);
+        }
+      }
       return ok;
     });
     if (!qs.length) continue;
@@ -326,6 +344,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       continue;
     }
     const price = communityPrice(asset);
+    for (const q of qs) warm(q.gang, asset.district, RULES.heat.gain.community, q.merc);
     const power = qs.map((q) =>
       q.merc
         ? mercStrength(q.merc.stats)
@@ -358,6 +377,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
           : Math.max(RULES.streetLossFloor, RULES.streetLossCeil * r)) *
         (1 - (ctx.mods[q.gang]?.casualty ?? 0));
       const left = m - casualties(rate, m);
+      warm(q.gang, asset.district, RULES.heat.gain.perCasualty * (m - left), q.merc);
       const botsLeft = rollLosses(q.bots ?? [], rate);
       if (winner && max + 1e-9 >= price) {
         asset.holder = q.gang;
@@ -385,6 +405,8 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         continue;
       }
       offend(q.gang, holder, "threaten");
+      loud.add(q.gang);
+      warm(q.gang, asset.district, RULES.heat.gain.threaten, q.merc);
       const chance = Math.min(
         RULES.threatenMaxChance,
         threatenChance(s.assets, q.gang, asset.district, q.merc ? 0 : (ctx.mods[q.gang]?.threat ?? 0)) +
@@ -412,7 +434,11 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
         (defender === null || s.gangs[defender]!.alive) &&
         (q.action.kind === "coup") === (asset.kind === "official");
       if (!ok) refund(q);
-      else offend(q.gang, defender, q.action.kind === "coup" ? "coup" : "attack");
+      else {
+        offend(q.gang, defender, q.action.kind === "coup" ? "coup" : "attack");
+        loud.add(q.gang);
+        warm(q.gang, asset.district, q.action.kind === "coup" ? RULES.heat.gain.coup : RULES.heat.gain.attack, q.merc);
+      }
       return ok;
     });
     if (!qs.length) continue;
@@ -425,7 +451,9 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       0,
     );
     const dBots = defender ? botsOn(s.warbots, id) : [];
+    const garrisonBefore = asset.garrison;
     if (sabotage > 0) asset.garrison = Math.max(dBots.length ? 1 : 0, asset.garrison - sabotage);
+    const knocked = garrisonBefore - asset.garrison;
     const defGang = defender ? s.gangs[defender]! : null;
     const D = defenceOf(asset, defGang ? botsPower(dBots, defGang) : 0, defender ? (ctx.mods[defender]?.defence ?? 0) : 0);
     const members = qs.map((q) => (q.action as { members: number }).members);
@@ -446,6 +474,22 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     const botSurvivors = qs.map((q) => rollLosses(q.bots ?? [], rateOf(q)));
     const defenderLeft = asset.garrison - casualties(defenderRate, asset.garrison);
     const where = `${asset.name} in ${districtOf(id)}`;
+    {
+      // bodies and wreckage draw the police: casualties split by crew size, bots and knock-outs split evenly
+      const lost = members.reduce((n, m, i) => n + m - survivors[i]!, 0) + (asset.garrison - defenderLeft);
+      const weights = members.map((m) => Math.max(1, m));
+      const wsum = weights.reduce((a, b) => a + b, 0);
+      const botsIn = qs.reduce((n, q) => n + (q.bots?.length ?? 0), 0) + dBots.length;
+      qs.forEach((q, i) =>
+        warm(
+          q.gang,
+          asset.district,
+          RULES.heat.gain.perCasualty * lost * (weights[i]! / wsum) +
+            (RULES.heat.gain.perBot * botsIn + RULES.heat.gain.perKnock * knocked) / qs.length,
+          q.merc,
+        ),
+      );
+    }
     if (A <= D) {
       qs.forEach((q, i) => refund(q, survivors[i]));
       asset.garrison = defenderLeft;
@@ -828,6 +872,22 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     if (was !== now && now) say(`${name(now)} took control of ${s.world.districts[d]!.name}.`, now);
     else if (was !== now && was && s.gangs[was]!.alive)
       say(`${name(was)} lost control of ${s.world.districts[d]!.name}.`, was);
+  }
+
+  // ---- 7b. heat: yesterday's heat cools, then today's gains are added; tiers follow
+  for (const g of gangIds(s.gangs)) {
+    const gang = s.gangs[g]!;
+    if (!gang.alive) {
+      delete s.heat[g];
+      delete s.shpd.tiers[g];
+      continue;
+    }
+    s.heat[g] = settleHeat(s.heat[g], heatLedger[g] ?? {}, !loud.has(g));
+    const was = s.shpd.tiers[g] ?? "quiet";
+    const now = heatTier(heatTotal(s.heat[g]), was);
+    s.shpd.tiers[g] = now;
+    if (now !== was && tierRank(now) > tierRank(was))
+      say(`The SHPD is on ${name(g)}: ${now} (heat ${heatTotal(s.heat[g])}).`, g);
   }
 
   // ---- 8. win and loss

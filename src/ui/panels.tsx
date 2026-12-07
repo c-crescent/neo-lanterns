@@ -1,6 +1,15 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
   RULES,
+  SHPD_NAME,
+  SHPD_SHORT,
+  heatIn,
+  heatMultiplier,
+  heatTotal,
+  nextTier,
+  policingOf,
+  precinctHolders,
+  tierThreshold,
   assetIds,
   ceoLoanFor,
   isCeo,
@@ -42,6 +51,7 @@ import {
   type Asset,
   type DayContext,
   type GameState,
+  type HeatTier,
   type QueuedAction,
 } from "../core";
 import { TRAIT_LABEL } from "./map/art";
@@ -241,6 +251,102 @@ function describe(s: GameState, q: QueuedAction): string {
 }
 
 /** Your gang's day, money, crew and net take: the header's at-a-glance readout. */
+const TIER_NAME: Record<HeatTier, string> = {
+  quiet: "Quiet",
+  watched: "Watched",
+  hunted: "Hunted",
+  crackdown: "Crackdown",
+  lockdown: "Lockdown",
+};
+
+/** A rival's tier, shown as a small tag. Quiet shows nothing. */
+function TierTag({ tier }: { tier: HeatTier }) {
+  if (tier === "quiet") return null;
+  return (
+    <span className={`tier-tag tier-${tier}`} title={`${SHPD_SHORT}: ${TIER_NAME[tier]}`}>
+      {TIER_NAME[tier]}
+    </span>
+  );
+}
+
+/** Every district where `gang` has heat, hottest first, as tooltip lines. */
+function heatTip(game: GameState, gang: string): string {
+  const rows = game.heat[gang] ?? {};
+  const total = heatTotal(rows);
+  const tier = game.shpd.tiers[gang] ?? "quiet";
+  const lines = Object.keys(rows)
+    .filter((d) => rows[d]! > 0)
+    .sort((a, b) => rows[b]! - rows[a]! || (a < b ? -1 : 1))
+    .map((d) => {
+      const dist = game.world.districts[d]!;
+      return `${dist.name}: ${rows[d]} (policing ×${heatMultiplier(dist, precinctHolders(game.assets)[d] ?? [], gang).toFixed(2)})`;
+    });
+  const next = nextTier(total, tier);
+  return [
+    `${SHPD_SHORT} heat on you: ${total} / ${RULES.heat.max} (${TIER_NAME[tier]})`,
+    ...(lines.length ? lines : ["No heat anywhere."]),
+    next ? `${next.need} more for ${TIER_NAME[next.tier]}.` : "",
+    `Cools ${RULES.heat.decayFlat} + ${RULES.heat.decayShare * 100}% a day in each district, ${RULES.heat.quietBonus} more on a day with no attack, coup, threat or bribe of a held official.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** The police, set apart from the gangs: your heat in the selected district and overall. */
+function ShpdCard({ game, me, selected }: { game: GameState; me: string; selected: string | null }) {
+  const total = heatTotal(game.heat[me]);
+  const tier = game.shpd.tiers[me] ?? "quiet";
+  const next = nextTier(total, tier);
+  const d = selected ? game.world.districts[selected] : null;
+  const here = d ? heatIn(game.heat, me, d.id) : 0;
+  const holders = d ? (precinctHolders(game.assets)[d.id] ?? []) : [];
+  const hereTier = d ? tierOfHeat(here) : "quiet";
+  return (
+    <div className="shpd-card" title={heatTip(game, me)}>
+      <h3>
+        <span className="shpd-badge" aria-hidden>
+          ◈
+        </span>
+        {SHPD_NAME}
+      </h3>
+      {d ? (
+        <>
+          <div className="shpd-line">
+            <span>{d.name}</span>
+            <span className={`tier-${hereTier}`}>{here}</span>
+          </div>
+          <div className="heat-bar" aria-hidden>
+            <i style={{ width: `${Math.min(100, (here / RULES.heat.max) * 100)}%` }} className={`bg-${hereTier}`} />
+          </div>
+          <small className="shpd-sub">
+            Policing ×{heatMultiplier(d, holders, me).toFixed(2)}
+            {holders.length > 0 && ` · ${holders.length} police station${holders.length > 1 ? "s" : ""}`}
+            {holders.includes(me) && " (one is yours)"}
+          </small>
+        </>
+      ) : (
+        <p className="hint">Select a district to see your heat there.</p>
+      )}
+      <div className="shpd-line total">
+        <span>All districts</span>
+        <span className={`tier-${tier}`}>
+          {TIER_NAME[tier]} · {total}
+        </span>
+      </div>
+      <small className="shpd-sub">
+        {next ? `${next.need} more for ${TIER_NAME[next.tier]}. ` : ""}Warrants and raids are not active yet.
+      </small>
+    </div>
+  );
+}
+
+/** Which tier a single number of heat would be, for colouring (a district's heat is not a tier of its own). */
+function tierOfHeat(h: number): HeatTier {
+  let t: HeatTier = "quiet";
+  for (const c of ["watched", "hunted", "crackdown", "lockdown"] as const) if (h >= tierThreshold(c)) t = c;
+  return t;
+}
+
 export function HeaderStats({ game }: { game: GameState }) {
   const me = game.gangs[game.player!]!;
   const members =
@@ -287,6 +393,10 @@ export function HeaderStats({ game }: { game: GameState }) {
           {n0(me.free)} / {n0(members)}
         </dd>
       </div>
+      <div title={heatTip(game, me.id)}>
+        <dt>Heat</dt>
+        <dd className={`tier-${game.shpd.tiers[me.id] ?? "quiet"}`}>{heatTotal(game.heat[me.id])}</dd>
+      </div>
       <div title={tip}>
         <dt>Net / day</dt>
         <dd className={net < 0 ? "neg" : ""}>
@@ -300,7 +410,15 @@ export function HeaderStats({ game }: { game: GameState }) {
 }
 
 /** Left column: your gang, how close you are to winning, recruiting, and today's queue. */
-export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dispatch }) {
+export function StatusPanel({
+  game,
+  dispatch,
+  selected,
+}: {
+  game: GameState;
+  dispatch: Dispatch;
+  selected: string | null;
+}) {
   const [hire, setHire] = useState(10);
   const [mercsOpen, setMercsOpen] = useState(false);
   const [talksOpen, setTalksOpen] = useState(false);
@@ -333,10 +451,12 @@ export function StatusPanel({ game, dispatch }: { game: GameState; dispatch: Dis
                 <dd title={truceNote(game, me.id, g)}>
                   {truceBetween(game.truces, me.id, g) ? "🕊 " : ""}
                   {game.relations[g]![me.id]}
+                  <TierTag tier={game.shpd.tiers[g] ?? "quiet"} />
                 </dd>
               </Fragment>
             ))}
         </dl>
+        <ShpdCard game={game} me={me.id} selected={selected} />
         <div className="row">
           <button
             title="Rivals think less of you each time you target their assets."
@@ -975,6 +1095,17 @@ export function DistrictPanel({
                   {" · "}
                   <Dot color={game.gangs[ctrl]!.color} />
                   run by <span title={leaderTip(game.gangs[ctrl]!)}>{game.gangs[ctrl]!.name}</span>
+                </>
+              )}
+            </p>
+            <p className="asset-meta" title="How closely the SHPD watches this district. It multiplies the heat you gain here.">
+              Policing ×{policingOf(d, precinctHolders(game.assets)[d.id] ?? []).toFixed(2)}
+              {game.player && heatIn(game.heat, game.player, d.id) > 0 && (
+                <>
+                  {" · "}
+                  <span className={`tier-${tierOfHeat(heatIn(game.heat, game.player, d.id))}`}>
+                    your heat {heatIn(game.heat, game.player, d.id)}
+                  </span>
                 </>
               )}
             </p>

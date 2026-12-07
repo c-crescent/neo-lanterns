@@ -247,6 +247,8 @@ export interface Shpd {
   /** Gangs that beat a raid: until the given day, the SHPD's next raids on them hit harder. */
   escalation: Record<GangId, { until: number }>;
   lockdowns: Lockdown[];
+  /** Each living gang's tier, remembered so tier changes can have hysteresis. Missing means Quiet. */
+  tiers: Record<GangId, HeatTier>;
   /** Next warrant number, so ids never repeat. */
   nextWarrant: number;
 }

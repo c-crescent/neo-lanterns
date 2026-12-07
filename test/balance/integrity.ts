@@ -44,6 +44,20 @@ const audit = (s: GameState, where: string) => {
     if (a.holder !== null && (!s.gangs[a.holder] || !s.gangs[a.holder]!.alive))
       note("asset held by dead/unknown gang", `${where} ${a.id}`);
   }
+  for (const g of Object.values(s.gangs)) {
+    const rows = s.heat[g.id];
+    if (!g.alive) {
+      if (rows || s.shpd.tiers[g.id]) note("dead gang keeps heat", `${where} ${g.id}`);
+      continue;
+    }
+    let sum = 0;
+    for (const [d, h] of Object.entries(rows ?? {})) {
+      if (!s.world.districts[d] || !Number.isFinite(h) || h <= 0) note("heat invalid", `${where} ${g.id} ${d}=${h}`);
+      sum += h;
+    }
+    if (sum > RULES.heat.max + 0.01) note("heat over the cap", `${where} ${g.id} ${sum}`);
+  }
+  if (s.shpd.warrants.some((w) => !s.gangs[w.gang]?.alive)) note("warrant for a dead gang", where);
   const perAsset: Record<string, number> = {};
   for (const b of Object.values(s.warbots)) {
     const a = b.asset ? s.assets[b.asset] : undefined;

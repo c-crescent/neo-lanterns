@@ -8,6 +8,7 @@ const randomSeed = () => Date.now().toString(36);
 export function App() {
   const [game, setGame] = useState<GameState>(() => generateGame(randomSeed()));
   const [selected, setSelected] = useState<string | null>(null);
+  const [heatOn, setHeatOn] = useState(false);
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [seedInput, setSeedInput] = useState("");
@@ -132,10 +133,26 @@ export function App() {
 
       <main className="stage">
         <aside className="column" aria-label="Your gang">
-          {playing && game.player && <StatusPanel game={game} dispatch={dispatch} />}
+          {playing && game.player && <StatusPanel game={game} dispatch={dispatch} selected={selected} />}
         </aside>
         <div className="map-wrap">
-          <CityMap world={game.world} owners={owners} selected={selected} onSelect={setSelected} />
+          {playing && (
+            <button
+              className={`heat-toggle${heatOn ? " on" : ""}`}
+              aria-pressed={heatOn}
+              title="Shade each district by how much heat you have there."
+              onClick={() => setHeatOn((v) => !v)}
+            >
+              ◈ Heat
+            </button>
+          )}
+          <CityMap
+            world={game.world}
+            owners={owners}
+            {...(playing && heatOn && game.player ? { heat: game.heat[game.player] ?? {} } : {})}
+            selected={selected}
+            onSelect={setSelected}
+          />
         </div>
         <aside className="column" aria-label="District">
           {game.player && <DistrictPanel game={game} selected={selected} dispatch={dispatch} />}

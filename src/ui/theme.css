@@ -785,3 +785,117 @@ select {
 .upgrades-body h2 {
   margin-top: 12px;
 }
+
+/* ---- heat and the SHPD: blue-white, never a gang hue, never the neutral gold/red */
+.header-stats dd.tier-quiet,
+.tier-quiet {
+  color: var(--nl-dim);
+}
+.tier-watched {
+  color: #8fd3ff;
+}
+.tier-hunted {
+  color: #4fa8ff;
+}
+.tier-crackdown {
+  color: #ff6b8a;
+}
+.tier-lockdown {
+  color: #ff2a4a;
+  font-weight: 700;
+}
+.tier-tag {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.shpd-card {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid #4fa8ff;
+  border-radius: var(--nl-radius);
+  background: linear-gradient(180deg, rgba(79, 168, 255, 0.1), rgba(79, 168, 255, 0.02));
+}
+.shpd-card h3 {
+  margin: 0 0 6px;
+  font-size: 0.85em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #dff1ff;
+}
+.shpd-badge {
+  margin-right: 8px;
+  color: #4fa8ff;
+}
+.shpd-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.shpd-line.total {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(79, 168, 255, 0.4);
+}
+.shpd-sub {
+  display: block;
+  color: var(--nl-dim);
+}
+.heat-bar {
+  height: 5px;
+  margin: 4px 0;
+  background: rgba(255, 255, 255, 0.08);
+}
+.heat-bar i {
+  display: block;
+  height: 100%;
+}
+.bg-quiet {
+  background: var(--nl-dim);
+}
+.bg-watched {
+  background: #8fd3ff;
+}
+.bg-hunted {
+  background: #4fa8ff;
+}
+.bg-crackdown {
+  background: #ff6b8a;
+}
+.bg-lockdown {
+  background: #ff2a4a;
+}
+.map-wrap {
+  position: relative;
+}
+.heat-toggle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+}
+.heat-toggle.on {
+  border-color: #4fa8ff;
+  color: #dff1ff;
+}
+.heat-wash {
+  animation: heat-pulse 3s ease-in-out infinite;
+}
+@keyframes heat-pulse {
+  50% {
+    stroke-opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .heat-wash {
+    animation: none;
+  }
+}
+.city-map .lbl.heat {
+  font-size: 17px;
+  stroke-width: 3px;
+}
