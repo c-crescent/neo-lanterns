@@ -932,12 +932,20 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       say(`${name(was)} lost control of ${s.world.districts[d]!.name}.`, was);
   }
 
-  // ---- 7b. heat: yesterday's heat cools, then today's gains are added; tiers follow
+  // ---- 7b. heat: lockdowns that ran their course end, yesterday's heat cools, then today's gains are added; tiers follow
+  for (const l of s.shpd.lockdowns.filter((x) => x.until <= s.day)) {
+    const h = s.heat[l.gang]?.[l.district];
+    if (h !== undefined && h > RULES.heat.lockdown.resetHeat) s.heat[l.gang]![l.district] = RULES.heat.lockdown.resetHeat;
+    if (s.gangs[l.gang]?.alive)
+      say(`The SHPD lifted the lockdown of ${s.world.districts[l.district]!.name} against ${name(l.gang)}.`, l.gang);
+  }
+  s.shpd.lockdowns = s.shpd.lockdowns.filter((x) => x.until > s.day);
   for (const g of gangIds(s.gangs)) {
     const gang = s.gangs[g]!;
     if (!gang.alive) {
       delete s.heat[g];
       delete s.shpd.tiers[g];
+      s.shpd.lockdowns = s.shpd.lockdowns.filter((l) => l.gang !== g);
       continue;
     }
     // payoffs come off first; heat that is already gone (a raid's relief) is not charged for
@@ -961,6 +969,20 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     const esc = s.shpd.escalation[g];
     if (esc && (esc.until < s.day || !s.gangs[g]!.alive)) delete s.shpd.escalation[g];
   }
+
+  // ---- 7b2. lockdown: a gang at the top tier has its hottest district sealed from tomorrow, for a few days
+  if (RULES.heat.lockdown.enabled)
+    for (const g of gangIds(s.gangs)) {
+      if (!s.gangs[g]!.alive || s.shpd.tiers[g] !== "lockdown" || s.shpd.lockdowns.some((l) => l.gang === g)) continue;
+      const rows = s.heat[g] ?? {};
+      const hottest = Object.keys(rows).sort((a, b) => rows[b]! - rows[a]! || (a < b ? -1 : 1))[0];
+      if (!hottest) continue;
+      s.shpd.lockdowns.push({ district: hottest, gang: g, until: s.day + RULES.heat.lockdown.days });
+      say(
+        `The SHPD has locked down ${s.world.districts[hottest]!.name} against ${name(g)} until day ${s.day + RULES.heat.lockdown.days}: no income, no recruits, no orders into it.`,
+        g,
+      );
+    }
 
   // ---- 7c. warrants: gangs at Hunted or above are named buildings in their hottest districts; the raid comes tomorrow
   const holders = precinctHolders(s.assets);

@@ -12,6 +12,7 @@ import {
   licencePrice,
   isCeo,
   loanTerms,
+  lockdownOf,
   makeContext,
   mercAvailable,
   mercBribeNeed,
@@ -24,6 +25,13 @@ import {
   truceBetween,
 } from "./rules";
 import { heatIn, payoffMax, payoffPrice, payoffRoom, settlePrice } from "./shpd";
+
+/** Orders aimed at someone else's (or the street's) asset: refused while the SHPD has the district sealed. */
+const aimed: ReadonlySet<string> = new Set(["community", "attack", "coup", "threaten", "bribe"]);
+
+function lockdownRefusal(s: GameState, lock: { district: string; until: number }): string {
+  return `The SHPD has ${s.world.districts[lock.district]?.name ?? lock.district} locked down until day ${lock.until}`;
+}
 
 /** What the player can do. Everything else (AI gangs, resolution) happens inside `end-turn`. */
 export type Action =
@@ -137,6 +145,10 @@ export function validate(s: GameState, act: Action): string | null {
   const asset = s.assets[q.asset];
   if (!asset) return "No such asset";
   if (s.queue.some((x) => x.kind === q.kind && "asset" in x && x.asset === q.asset)) return "Already queued";
+  if (aimed.has(q.kind)) {
+    const lock = lockdownOf(s, me.id, asset.district);
+    if (lock) return lockdownRefusal(s, lock);
+  }
   if (q.kind === "withdraw") {
     if (isCeo(asset)) return "You cannot walk away from a CEO";
     if (asset.holder !== me.id) return "You do not hold that";
@@ -297,6 +309,8 @@ function validateDeploy(s: GameState, me: GangId, q: Extract<QueuedAction, { kin
     return "That merc, or that target, already has a job today";
   const asset = s.assets[q.asset];
   if (!asset) return "No such asset";
+  const lock = lockdownOf(s, me, asset.district);
+  if (lock) return lockdownRefusal(s, lock);
   const holderAlive = asset.holder === null || s.gangs[asset.holder]!.alive;
   if (!holderAlive) return "That gang is gone";
   if (asset.holder === me) return "You already hold that";

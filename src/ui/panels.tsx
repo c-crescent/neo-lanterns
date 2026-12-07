@@ -51,6 +51,7 @@ import {
   truceBetween,
   truceChance,
   loanTerms,
+  lockdownOf,
   activeTruce,
   winThresholds,
   type Asset,
@@ -324,6 +325,8 @@ function ShpdCard({
   const here = d ? heatIn(game.heat, me, d.id) : 0;
   const holders = d ? (precinctHolders(game.assets)[d.id] ?? []) : [];
   const hereTier = d ? tierOfHeat(here) : "quiet";
+  const lockHere = d ? lockdownOf(game, me, d.id) : undefined;
+  const sealed = game.shpd.lockdowns.filter((l) => l.gang === me && l.until >= game.day);
   // buying heat off: whole points, as many as there are here and as many as the day's cap still allows
   const room = payoffRoom(game.queue);
   const most = d ? Math.min(payoffMax(here), room) : 0;
@@ -356,6 +359,15 @@ function ShpdCard({
             {holders.length > 0 && ` · ${holders.length} police station${holders.length > 1 ? "s" : ""}`}
             {holders.includes(me) && " (one is yours)"}
           </small>
+          {lockHere ? (
+            <small className="shpd-lock">
+              🔒 Sealed until day {lockHere.until}: no income, no recruits, no new orders into it.
+            </small>
+          ) : (
+            here >= RULES.heat.tiers.watched && (
+              <small className="shpd-sub">Harassment: recruits −{RULES.heat.harassment * 100}% here.</small>
+            )
+          )}
         </>
       ) : (
         <p className="hint">Select a district to see your heat there.</p>
@@ -370,6 +382,11 @@ function ShpdCard({
         {next ? `${next.need} more for ${TIER_NAME[next.tier]}. ` : ""}
         {tierRank(tier) >= tierRank("hunted") ? "The SHPD is issuing warrants." : "Warrants start at Hunted."}
       </small>
+      {sealed.map((l) => (
+        <small key={l.district} className="shpd-lock">
+          🔒 {game.world.districts[l.district]!.name} sealed until day {l.until}
+        </small>
+      ))}
       {d && here > 0 && (
         <div className="row payoff-row">
           <NumberField
@@ -469,6 +486,7 @@ export function HeaderStats({ game }: { game: GameState }) {
         <dt>Heat</dt>
         <dd className={`tier-${game.shpd.tiers[me.id] ?? "quiet"}`}>
           {game.shpd.warrants.some((w) => w.gang === me.id) ? "🚨 " : ""}
+          {game.shpd.lockdowns.some((l) => l.gang === me.id && l.until >= game.day) ? "🔒 " : ""}
           {heatTotal(game.heat[me.id])}
         </dd>
       </div>
@@ -1202,6 +1220,7 @@ export function DistrictPanel({
                   </span>
                 </>
               )}
+              {game.player && lockdownOf(game, game.player, d.id) && " · 🔒 sealed"}
             </p>
             <ul className="share">
               {["street", ...Object.keys(game.gangs)]

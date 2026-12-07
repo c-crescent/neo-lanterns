@@ -58,6 +58,13 @@ const audit = (s: GameState, where: string) => {
     if (sum > RULES.heat.max + 0.01) note("heat over the cap", `${where} ${g.id} ${sum}`);
   }
   if (s.shpd.warrants.some((w) => !s.gangs[w.gang]?.alive)) note("warrant for a dead gang", where);
+  for (const l of s.shpd.lockdowns) {
+    if (!s.world.districts[l.district]) note("lockdown on a missing district", `${where} ${l.district}`);
+    if (!s.gangs[l.gang]?.alive) note("lockdown on a dead gang", `${where} ${l.gang}`);
+    if (l.until < s.day) note("expired lockdown kept", `${where} ${l.gang}`);
+  }
+  for (const g of Object.keys(s.gangs))
+    if (s.shpd.lockdowns.filter((l) => l.gang === g).length > 1) note("two lockdowns on one gang", `${where} ${g}`);
   for (const w of s.shpd.warrants) {
     const asset = s.assets[w.asset];
     if (!asset || asset.kind !== "building" || asset.holder !== w.gang) note("warrant not on a held building", `${where} ${w.id}`);

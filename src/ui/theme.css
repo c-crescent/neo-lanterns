@@ -926,3 +926,8 @@ select {
   gap: 10px;
   margin-top: 8px;
 }
+.shpd-lock {
+  display: block;
+  margin-top: 4px;
+  color: #ff5a5a;
+}

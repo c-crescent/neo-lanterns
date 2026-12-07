@@ -39,6 +39,7 @@ import {
   pointsHeld,
   controlledBy,
   districtIds,
+  lockedFor,
   winThresholds,
   salaryFor,
   strengthPerMember,
@@ -123,6 +124,8 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const sparedAsset = (a: Asset) => a.holder !== null && spared.has(a.holder);
   /** Assets that already have an order today: nothing else is aimed at them. */
   const targeted = new Set<string>();
+  // a district sealed against this gang takes no orders aimed into it (its own garrisons can still be changed)
+  for (const a of all) if (a.holder !== g.id && lockedFor(s, g.id, a.district)) targeted.add(a.id);
 
   // ask for truces: the cautious ask often, to stall until they are ready, and everyone asks whoever is running away with the city
   const myShare = influenceShare(s.assets, g.id);

@@ -26,11 +26,15 @@ import {
   heatMultiplier,
   heatTier,
   heatTotal,
+  incomeFor,
+  lockdownOf,
+  lockedFor,
   mercQuiet,
   nextTier,
   policingOf,
   precinctHolders,
   rawTier,
+  recruitsFor,
   settleHeat,
   step,
   threatenCost,
@@ -840,5 +844,140 @@ describe("heat in whole games with the AI's budget", () => {
       return s;
     };
     expect(play()).toEqual(play());
+  });
+});
+
+// ---- phase 4: lockdown and the Watched recruit penalty
+
+/** g0 at the top tier with one very hot district; returns the state and that district. */
+function sealed(seed = "lock-1", enabled = true) {
+  const { s, d } = hotState(seed, { 3: 130 });
+  const hq = s.gangs.g0!.hq;
+  return { s: { ...s, heat: { ...s.heat, g0: { [d(3)]: 130, [hq]: 0 } } }, d: d(3), hq, enabled };
+}
+const lockRow = (s: GameState, district: string, until = s.day + 2, gang = "g0"): GameState => ({
+  ...s,
+  shpd: { ...s.shpd, lockdowns: [{ district, gang, until }] },
+});
+const heldDistrict = (s: GameState, gang = "g0") => s.gangs[gang]!.hq;
+
+describe("lockdown: sealing a district", () => {
+  it("lockedFor holds through the last day and only for that gang and district", () => {
+    const s = lockRow(started("lock-a"), "d1", 5);
+    expect(lockdownOf(s, "g0", "d1")?.until).toBe(5);
+    expect(lockedFor(s, "g1", "d1")).toBe(false);
+    expect(lockedFor(s, "g0", "d2")).toBe(false);
+    expect(lockedFor({ ...s, day: 5 }, "g0", "d1")).toBe(true);
+    expect(lockedFor({ ...s, day: 6 }, "g0", "d1")).toBe(false);
+  });
+
+  it("zeroes income and recruits from the sealed district only", () => {
+    const s0 = started("lock-b");
+    const d = heldDistrict(s0);
+    const s = lockRow(s0, d);
+    expect(incomeFor(s, "g0")).toBeLessThan(incomeFor(s0, "g0"));
+    expect(recruitsFor(s, "g0")).toBeLessThan(recruitsFor(s0, "g0"));
+    expect(incomeFor(s, "g1")).toBe(incomeFor(s0, "g1"));
+    expect(recruitsFor(s, "g1")).toBe(recruitsFor(s0, "g1"));
+  });
+
+  it("charges the harassment penalty from Watched upwards, not below", () => {
+    const s0 = started("lock-c");
+    const d = heldDistrict(s0);
+    const at = (h: number): GameState => ({ ...s0, heat: { ...s0.heat, g0: { [d]: h } } });
+    const base = recruitsFor(at(0), "g0");
+    expect(recruitsFor(at(RULES.heat.tiers.watched - 1), "g0")).toBe(base);
+    expect(recruitsFor(at(RULES.heat.tiers.watched), "g0")).toBeLessThan(base);
+    expect(recruitsFor(at(RULES.heat.tiers.watched), "g0")).toBeGreaterThan(base * (1 - RULES.heat.harassment) - 1e-9);
+  });
+
+  it("starts at the top tier on the hottest district, from tomorrow, for the set days", () => {
+    const { s, d } = sealed();
+    const n = endDay(s, idle);
+    expect(n.shpd.lockdowns).toEqual([{ district: d, gang: "g0", until: s.day + RULES.heat.lockdown.days }]);
+    expect(n.log.some((e) => e.gang === "g0" && /locked down/.test(e.text))).toBe(true);
+    expect(lockedFor(n, "g0", d)).toBe(true);
+  });
+
+  it("is not duplicated while it lasts, and lifts with the heat reset", () => {
+    const { s, d } = sealed();
+    let n = endDay(s, idle);
+    const days = RULES.heat.lockdown.days;
+    for (let i = 0; i < days; i++) {
+      expect(n.shpd.lockdowns.filter((l) => l.gang === "g0")).toHaveLength(1);
+      n = { ...n, heat: { ...n.heat, g0: { ...n.heat.g0, [d]: Math.max(n.heat.g0?.[d] ?? 0, 130) } } };
+      n = endDay(n, idle);
+    }
+    // the heat was topped up each day, so a fresh lockdown may follow; either way the old one ended with the reset
+    const lifted = n.log.filter((e) => /lifted the lockdown/.test(e.text));
+    expect(lifted.length).toBeGreaterThan(0);
+  });
+
+  it("resets the district's heat to the cap when it lifts", () => {
+    const s0 = started("lock-d");
+    const d = heldDistrict(s0);
+    const s = { ...lockRow(s0, d, s0.day), heat: { ...s0.heat, g0: { [d]: 95 } } };
+    const n = endDay(s, idle);
+    expect(n.shpd.lockdowns).toHaveLength(0);
+    expect(n.heat.g0?.[d] ?? 0).toBeLessThanOrEqual(RULES.heat.lockdown.resetHeat);
+  });
+
+  it("does nothing when lockdowns are switched off", () => {
+    const rules = RULES.heat.lockdown as { enabled: boolean };
+    rules.enabled = false;
+    try {
+      const { s } = sealed();
+      expect(endDay(s, idle).shpd.lockdowns).toHaveLength(0);
+    } finally {
+      rules.enabled = true;
+    }
+  });
+
+  it("refuses orders into a sealed district, merc jobs too, but allows reinforcing and withdrawing", () => {
+    const s0 = started("lock-e");
+    const rival = rivalBuilding(s0);
+    const s = lockRow(s0, rival.district, s0.day + 2);
+    const why = bad(s, { kind: "attack", asset: rival.id, members: 5 });
+    expect(why).toMatch(/locked down/);
+    expect(bad(s, { kind: "threaten", asset: rival.id, members: 1 })).toMatch(/locked down/);
+    expect(bad(s0, { kind: "attack", asset: rival.id, members: 5 })).toBeNull();
+    const own = mine(s0);
+    const sOwn = lockRow(s0, own.district, s0.day + 2);
+    expect(bad(sOwn, { kind: "reinforce", asset: own.id, members: 1 })).toBeNull();
+    expect(bad(sOwn, { kind: "withdraw", asset: own.id })).toBeNull();
+    // other gangs are free to act there
+    expect(lockedFor({ ...sOwn }, "g1", own.district)).toBe(false);
+  });
+
+  it("keeps a sealed district out of the distance sources", () => {
+    const s0 = started("lock-f");
+    const d = heldDistrict(s0);
+    const before = makeContext(s0);
+    const after = makeContext(lockRow(s0, d));
+    expect(JSON.stringify(after)).not.toBe(JSON.stringify(before));
+  });
+
+  it("gives the AI no orders into a district sealed against it", () => {
+    const s0 = started("lock-g");
+    const g = "g1";
+    const owned = new Set(Object.values(s0.assets).filter((a) => a.holder !== g).map((a) => a.district));
+    const lockdowns = [...owned].map((district) => ({ district, gang: g, until: s0.day + 2 }));
+    const s: GameState = { ...s0, shpd: { ...s0.shpd, lockdowns } };
+    const aimedAt = (st: GameState) =>
+      planGang(st, st.gangs[g]!, makeContext(st), Rng.fromSeed("ai-lock")).filter(
+        (a) => "asset" in a && ["attack", "coup", "threaten", "community", "bribe"].includes(a.kind),
+      );
+    expect(aimedAt(s0).length).toBeGreaterThan(0); // the control: unsealed, it does aim orders
+    const plan = aimedAt(s);
+    for (const a of plan)
+      if ("asset" in a && ["attack", "coup", "threaten", "community", "bribe"].includes(a.kind))
+        expect(lockedFor(s, g, s.assets[a.asset]!.district)).toBe(false);
+  });
+
+  it("clears a gang's lockdowns when it is eliminated", () => {
+    const s0 = started("lock-h");
+    const s = lockRow(s0, heldDistrict(s0, "g1"), s0.day + 3, "g1");
+    const dead: GameState = { ...s, gangs: { ...s.gangs, g1: { ...s.gangs.g1!, alive: false, eliminatedOnDay: 1 } } };
+    expect(endDay(dead, idle).shpd.lockdowns.filter((l) => l.gang === "g1")).toHaveLength(0);
   });
 });

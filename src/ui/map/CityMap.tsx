@@ -72,6 +72,8 @@ export interface CityMapProps {
   heat?: Record<string, number>;
   /** District id -> number of SHPD warrants against buildings there (any gang's; they are public). */
   warrants?: Record<string, number>;
+  /** Districts sealed against the player (🔒). */
+  locks?: ReadonlySet<string>;
   selected: string | null;
   onSelect: (id: string) => void;
 }
@@ -101,7 +103,7 @@ const SharedDefs = memo(function SharedDefs() {
   );
 });
 
-export function CityMap({ world, owners, heat, warrants, selected, onSelect }: CityMapProps) {
+export function CityMap({ world, owners, heat, warrants, locks, selected, onSelect }: CityMapProps) {
   const geos = useMemo(() => geometry(world.districts), [world.districts]);
 
   return (
@@ -136,6 +138,7 @@ export function CityMap({ world, owners, heat, warrants, selected, onSelect }: C
           owner={owners?.[d.id]}
           heat={heat ? (heat[d.id] ?? 0) : null}
           warrants={warrants?.[d.id] ?? 0}
+          locked={locks?.has(d.id) ?? false}
           corners={d.cell}
           onSelect={onSelect}
         />
@@ -155,11 +158,13 @@ interface CellProps {
   heat: number | null;
   /** SHPD warrants against buildings in this district. */
   warrants: number;
+  /** Sealed against the player by a lockdown. */
+  locked: boolean;
   corners: readonly (readonly [number, number])[];
   onSelect: (id: string) => void;
 }
 
-const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, heat, warrants, corners, onSelect }: CellProps) {
+const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, heat, warrants, locked, corners, onSelect }: CellProps) {
   const h = SEAL / 2;
   const c = 6; // seal corner chamfer
   const label = TRAIT_LABEL[d.traits[0]!.trait];
@@ -258,6 +263,11 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, heat, warr
       <text className="lbl sub" x={f1(cx)} y={f1(cy + 52)}>
         {label.zh}
       </text>
+      {locked && (
+        <text className="lbl warrant-mark" x={f1(cx - 34)} y={f1(cy - 20)} pointerEvents="none">
+          🔒
+        </text>
+      )}
       {warrants > 0 && (
         <text className="lbl warrant-mark" x={f1(cx + 34)} y={f1(cy - 20)} pointerEvents="none">
           🚨{warrants > 1 ? warrants : ""}

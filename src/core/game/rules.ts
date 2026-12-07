@@ -1,4 +1,4 @@
-import type { Asset, District, DistrictId, DistrictTrait, GameState, Gang, GangId, Merc, MercStats, QueuedAction, Truce, UpgradeId, WarBot, World } from "../types";
+import type { Asset, District, DistrictId, DistrictTrait, GameState, Gang, GangId, Lockdown, Merc, MercStats, QueuedAction, Truce, UpgradeId, WarBot, World } from "../types";
 import { RULES, TRAIT_INCOME, TRAIT_RECRUIT } from "./constants";
 import { modsFor, upgradeDef, type Mods, type UpgradeDef } from "./upgrades";
 
@@ -96,24 +96,51 @@ export function blendTraits(district: Pick<District, "traits">, table: Record<Di
   return sum / 100;
 }
 
-export function incomeFor(state: Pick<GameState, "assets" | "control" | "world">, gang: GangId): number {
+/** The lockdown sealing `district` against `gang` today, if there is one. The SHPD's seal lasts through its `until` day. */
+export const lockdownOf = (
+  state: Pick<GameState, "shpd" | "day">,
+  gang: GangId,
+  district: DistrictId,
+): Lockdown | undefined =>
+  state.shpd.lockdowns.find((l) => l.gang === gang && l.district === district && l.until >= state.day);
+
+export const lockedFor = (state: Pick<GameState, "shpd" | "day">, gang: GangId, district: DistrictId): boolean =>
+  lockdownOf(state, gang, district) !== undefined;
+
+export function incomeFor(state: Pick<GameState, "assets" | "control" | "world" | "shpd" | "day">, gang: GangId): number {
   let inc = 0;
+  // a sealed district pays nothing: no district take and no income from the assets held in it
   for (const d of controlledBy(state.control, gang))
-    inc += RULES.incomePerDistrict * blendTraits(state.world.districts[d]!, TRAIT_INCOME);
-  for (const id of assetIds(state.assets))
-    if (state.assets[id]!.holder === gang) inc += RULES.incomePerPoint * state.assets[id]!.points;
+    if (!lockedFor(state, gang, d)) inc += RULES.incomePerDistrict * blendTraits(state.world.districts[d]!, TRAIT_INCOME);
+  for (const id of assetIds(state.assets)) {
+    const a = state.assets[id]!;
+    if (a.holder === gang && !lockedFor(state, gang, a.district)) inc += RULES.incomePerPoint * a.points;
+  }
   return inc;
 }
 
-export function recruitsFor(state: Pick<GameState, "assets" | "control" | "world" | "gangs">, gang: GangId): number {
+/**
+ * Recruits a day. Nothing comes from a sealed district. Where the gang's heat has reached the Watched
+ * threshold the police harass the recruiters and a share of them is lost.
+ */
+export function recruitsFor(
+  state: Pick<GameState, "assets" | "control" | "world" | "gangs" | "heat" | "shpd" | "day">,
+  gang: GangId,
+): number {
+  const share = (d: DistrictId): number =>
+    lockedFor(state, gang, d)
+      ? 0
+      : (state.heat[gang]?.[d] ?? 0) >= RULES.heat.tiers.watched
+        ? 1 - RULES.heat.harassment
+        : 1;
   let r = 0;
   for (const d of controlledBy(state.control, gang))
-    r += RULES.recruitBase * blendTraits(state.world.districts[d]!, TRAIT_RECRUIT);
+    r += RULES.recruitBase * blendTraits(state.world.districts[d]!, TRAIT_RECRUIT) * share(d);
   for (const id of assetIds(state.assets)) {
     const a = state.assets[id]!;
     if (a.holder !== gang) continue;
-    if (a.recruiter) r += RULES.recruiterYield;
-    if (a.hq) r += RULES.hqRecruit;
+    if (a.recruiter) r += RULES.recruiterYield * share(a.district);
+    if (a.hq) r += RULES.hqRecruit * share(a.district);
   }
   return r * (1 + modsFor(state.gangs[gang]!).recruits);
 }
@@ -144,13 +171,14 @@ export interface DayContext {
   mods: Record<GangId, Mods>;
 }
 
-export function makeContext(state: Pick<GameState, "assets" | "control" | "world" | "gangs">): DayContext {
+export function makeContext(state: Pick<GameState, "assets" | "control" | "world" | "gangs" | "shpd" | "day">): DayContext {
   const hops: DayContext["hops"] = {};
   const officials: DayContext["officials"] = {};
   const mods: DayContext["mods"] = {};
   for (const g of gangIds(state.gangs)) {
     mods[g] = modsFor(state.gangs[g]!);
-    const src = controlledBy(state.control, g);
+    // a district sealed by the SHPD is no base to work from: distances are measured from the others
+    const src = controlledBy(state.control, g).filter((d) => !lockedFor(state, g, d));
     hops[g] = src.length ? hopsFrom(state.world, src) : null;
     officials[g] = {};
   }

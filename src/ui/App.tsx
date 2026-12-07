@@ -46,6 +46,14 @@ export function App() {
     return out;
   }, [game.shpd.warrants, game.assets]);
 
+  const locks = useMemo(
+    () =>
+      new Set(
+        game.shpd.lockdowns.filter((l) => l.gang === game.player && l.until >= game.day).map((l) => l.district),
+      ),
+    [game.shpd.lockdowns, game.player, game.day],
+  );
+
   const playing = game.status.kind === "playing";
   const newGame = (seed: string) => {
     setGame(generateGame(seed));
@@ -160,6 +168,7 @@ export function App() {
             owners={owners}
             {...(playing && heatOn && game.player ? { heat: game.heat[game.player] ?? {} } : {})}
             warrants={warrantCounts}
+            locks={locks}
             selected={selected}
             onSelect={setSelected}
           />
