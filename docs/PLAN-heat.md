@@ -240,6 +240,7 @@ Estimated cost: about 200 games per configuration, 4 configurations, about 15 mo
 ## 14. Phasing
 
 1. **Phase 0, docs and types:** GDD section, types, constants, empty state. Tests for state shape. *No behaviour change; determinism untouched.*
+   - **Done.** GDD section, state types (`Warrant`, `Lockdown`, `Shpd`, `HeatTier`, `GameState.heat`/`shpd`, `Asset.precinct`), `RULES.heat`, `TRAIT_POLICING`, `SHPD_NAME`/`SHPD_SHORT`, precinct flag on Police Stations, `test/shpd.test.ts`. The `payoff` and `settle` `QueuedAction` variants are **deferred to phases 2 and 3**: adding them now would force dead branches in every exhaustive switch (`reservation`, `validate`, the UI's `describe`). `heatTier` and the other helpers arrive with phase 1 in `src/core/game/shpd.ts`.
 2. **Phase 1, heat only:** gains, decay, tiers, UI pill and overlay, AI ignores heat. Gives a visible number with no consequences yet, easy to review and tune.
 3. **Phase 2, warrants and raids:** SHPD warrants, raids, settle warrant, UI warning, AI answers warrants.
 4. **Phase 3, payoff and AI heat budget:** player payoff, AI tolerance and lay-low logic.

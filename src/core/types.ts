@@ -65,6 +65,8 @@ export interface Asset {
   hq: boolean;
   /** Supplies a few recruits a day while held. */
   recruiter: boolean;
+  /** A police station: it adds to the SHPD's presence in its district, unless a gang holds it (see `RULES.heat`). */
+  precinct: boolean;
   /** Officials only: the office (`name` is "<title> <person>"). */
   title?: string;
   /** Officials only: credits the current holder paid for it. A rival must offer more to sway it. */
@@ -211,6 +213,44 @@ export interface Loan {
   until: number;
 }
 
+/** How hard the SHPD is leaning on a gang, from its total heat. See `heatTier` in `shpd.ts`. */
+export type HeatTier = "quiet" | "watched" | "hunted" | "crackdown" | "lockdown";
+
+/** A raid the SHPD has announced: it is carried out tomorrow, with the strength fixed now. Public. */
+export interface Warrant {
+  id: WarrantId;
+  gang: GangId;
+  /** A building the gang held when the warrant was issued. */
+  asset: AssetId;
+  /** The raid's strength, fixed when the warrant is issued. */
+  strength: number;
+  issuedDay: number;
+}
+
+export type WarrantId = string;
+
+/** A district sealed against a gang: no income, no recruits and no orders from or into it, until `until`. */
+export interface Lockdown {
+  district: DistrictId;
+  gang: GangId;
+  /** Last day of the lockdown (inclusive). */
+  until: number;
+}
+
+/**
+ * The Shanghai Police Department. It is not a gang: it is never in `gangs`, `relations`, `truces` or `control`,
+ * holds no assets, and has no members or credits. This is only its paperwork.
+ */
+export interface Shpd {
+  /** Warrants issued today, carried out tomorrow. */
+  warrants: Warrant[];
+  /** Gangs that beat a raid: until the given day, the SHPD's next raids on them hit harder. */
+  escalation: Record<GangId, { until: number }>;
+  lockdowns: Lockdown[];
+  /** Next warrant number, so ids never repeat. */
+  nextWarrant: number;
+}
+
 export interface GameEvent {
   day: number;
   text: string;
@@ -246,6 +286,10 @@ export interface GameState {
   refusedUntil: Record<GangId, Record<GangId, number>>;
   /** The gang that controls each district, or null. */
   control: Record<DistrictId, GangId | null>;
+  /** `heat[gang][district]`: how much the SHPD has noticed that gang there. Sparse: a missing district is 0. */
+  heat: Record<GangId, Record<DistrictId, number>>;
+  /** The police: warrants, escalation and lockdowns. */
+  shpd: Shpd;
   player: GangId | null;
   /** The player's queued actions for today. Their members and credits are already reserved. */
   queue: QueuedAction[];

@@ -23,6 +23,8 @@ export interface BuildingType {
   name: string;
   /** Supplies recruits while held. */
   recruiter?: boolean;
+  /** A police station: adds to the SHPD's presence in its district. */
+  precinct?: boolean;
 }
 
 const GENERIC: BuildingType[] = [
@@ -51,7 +53,7 @@ const BY_TRAIT: Record<DistrictTrait, BuildingType[]> = {
   docks: [{ name: "Container Terminal" }, { name: "Ferry Pier" }, { name: "Customs House" }],
   "neon-strip": [{ name: "Casino" }, { name: "Karaoke Lounge" }, { name: "Host Club", recruiter: true }],
   "old-quarter": [{ name: "Shrine" }, { name: "Tea House" }, { name: "Martial Hall", recruiter: true }],
-  civic: [{ name: "Police Station" }, { name: "Courthouse" }, { name: "Tax Office" }],
+  civic: [{ name: "Police Station", precinct: true }, { name: "Courthouse" }, { name: "Tax Office" }],
   campus: [{ name: "Lecture Hall" }, { name: "Dorm Block", recruiter: true }, { name: "Library" }],
 };
 

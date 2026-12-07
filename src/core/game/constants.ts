@@ -207,7 +207,78 @@ export const RULES = {
   /** Mobilised, it keeps this share of its garrison posture, freeing the rest to fight. */
   aiMobilisePosture: 0.4,
   logLimit: 200,
+  // heat and the SHPD (docs/GDD.md, "Heat and the SHPD"). Nothing reads these yet: phase 0.
+  heat: {
+    /** A gang's total heat (the sum over its districts) is capped here. */
+    max: 100,
+    /** Total heat at which each tier starts. A gang drops back a tier only `tierHysteresis` below its threshold. */
+    tiers: { watched: 25, hunted: 50, crackdown: 75, lockdown: 100 },
+    tierHysteresis: 5,
+    /** Base heat gained in the target's district, before policing and mercs' stealth. */
+    gain: {
+      attack: 6,
+      coup: 8,
+      threaten: 3,
+      /** Only a bribe aimed at a held official. */
+      bribe: 2,
+      community: 1,
+      /** Per member lost in a fight, both sides, charged to the aggressor. */
+      perCasualty: 0.25,
+      /** Per war bot sent or defending in a fight. */
+      perBot: 1,
+      /** Per member knocked out by grenades or a merc's TEC before an assault. */
+      perKnock: 0.2,
+      /** A raid repelled by the garrison. */
+      copFight: 5,
+    },
+    /** A merc job is quieter by this much per STE point. */
+    mercStealth: 0.08,
+    /** Daily cooling per district: a flat amount plus this share of what is left. */
+    decayFlat: 1,
+    decayShare: 0.04,
+    /** Extra cooling for a gang that ordered no attack, coup, threat or bribe of a held official that day. */
+    quietBonus: 2,
+    // policing: a district's presence blends `TRAIT_POLICING`, plus this per police station nobody holds
+    precinctPresence: 0.25,
+    /** Heat gained in a district is multiplied by this while the gang holds one of its police stations. */
+    compromisedPrecinct: 0.5,
+    // payoff and settling a warrant
+    payoff: { perPoint: 200, scale: 50, dailyCap: 25 },
+    settle: { perStrength: 150, relief: 5 },
+    // warrants and raids
+    /** Warrants a day by tier: the chance of one at Hunted, then whole numbers. */
+    warrants: { hunted: 0.5, crackdown: 1, lockdown: 2 },
+    /** Raid strength before heat share, policing and escalation. */
+    raidBase: { hunted: 30, crackdown: 60, lockdown: 90 },
+    /** A warrant is never weaker than this share of the target's points. */
+    raidMinPerPoint: 0.05,
+    /** The SHPD leaves a gang's HQ alone below this tier. */
+    hqFromTier: "crackdown",
+    /** Share of the garrison jailed in a successful raid, and the fine per point of the asset. */
+    arrestRate: 0.5,
+    finePerPoint: 20,
+    /** Heat taken off the district after a successful raid. */
+    raidRelief: 20,
+    /** After a raid is repelled the next raids on that gang are stronger by this much for this many days. */
+    escalationMultiplier: 1.5,
+    escalationDays: 3,
+    /** Watched and above: recruits fall this much in a district where the gang's heat is at least the Watched threshold. */
+    harassment: 0.15,
+    lockdown: {
+      /** Off switch for balance runs. */
+      enabled: true,
+      days: 3,
+      /** The district's heat after the lockdown ends. */
+      resetHeat: 60,
+    },
+    // AI: a gang tolerates this much total heat, base + aggression x this
+    aiTolerance: 40,
+    aiToleranceAggression: 40,
+  },
 } as const;
+
+export const SHPD_NAME = "Shanghai Police Department";
+export const SHPD_SHORT = "SHPD";
 
 /**
  * The core has no buildings: exactly these ten officials, worth 1,000 points together. `corporation`
@@ -258,4 +329,25 @@ export const TRAIT_RECRUIT: Record<DistrictTrait, number> = {
   plaza: 0.5,
   civic: 0.5,
   highrise: 0.3,
+};
+
+/**
+ * How closely the SHPD watches each trait's districts, blended by weight like income. It multiplies heat gained
+ * and raid strength there. Corporate and civic districts are watched; slums and black markets are not.
+ */
+export const TRAIT_POLICING: Record<DistrictTrait, number> = {
+  core: 1.5,
+  civic: 1.5,
+  highrise: 1.4,
+  plaza: 1.3,
+  "data-hub": 1.2,
+  "neon-strip": 1.2,
+  "old-quarter": 1,
+  campus: 1,
+  clinic: 1,
+  "arms-depot": 0.9,
+  industrial: 0.8,
+  docks: 0.8,
+  "black-market": 0.7,
+  slums: 0.6,
 };

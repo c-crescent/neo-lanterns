@@ -37,6 +37,7 @@ function genCoreAssets(rng: Rng, district: District, used: Set<string>): Asset[]
       garrison: 0,
       hq: false,
       recruiter: false,
+      precinct: false,
       loyalty: 0,
     };
   });
@@ -74,6 +75,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, us
     name: string;
     title?: string;
     recruiter: boolean;
+    precinct: boolean;
   }
   const specs: Spec[] = [];
   for (let i = 0; i < buildings; i++) {
@@ -83,6 +85,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, us
       weight: i < landmarks ? 6 + rng.next() * 4 : 0.5 + rng.next() * 1.5,
       name: `${rng.pick(BUILDING_ADJECTIVES)} ${t.name}`,
       recruiter: t.recruiter === true,
+      precinct: t.precinct === true,
     });
   }
   for (let i = 0; i < officials; i++)
@@ -92,6 +95,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, us
       name: "",
       title: rng.pick(OFFICIAL_TITLES),
       recruiter: false,
+      precinct: false,
     });
   for (const sp of specs)
     if (sp.title) {
@@ -127,6 +131,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, us
     garrison: 0,
     hq: false,
     recruiter: s.recruiter,
+    precinct: s.precinct,
     loyalty: 0,
   }));
   if (hqGang)
@@ -140,6 +145,7 @@ function genDistrictAssets(rng: Rng, district: District, hqGang: Gang | null, us
       garrison: 0,
       hq: true,
       recruiter: false,
+      precinct: false,
       loyalty: 0,
     });
   out.forEach((a, i) => (a.id = `${district.id}-a${String(i).padStart(2, "0")}`));
@@ -299,6 +305,8 @@ export function generateGame(seed: string, opts: GameOptions = {}): GameState {
     ceoLoans: [],
     refusedUntil: {},
     control: computeControl({}, assets, gangs, world),
+    heat: Object.fromEntries(gl.map((g) => [g, {}])),
+    shpd: { warrants: [], escalation: {}, lockdowns: [], nextWarrant: 1 },
     player: null,
     queue: [],
     rng: root.fork("sim").state(),

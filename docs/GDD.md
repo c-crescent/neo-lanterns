@@ -10,6 +10,8 @@ Items marked **(default)** are my assumptions, not yet confirmed. All numbers ar
 2. **Gangs:** 4 to 6 rival gangs per game, each with its own aggression, colour, money and manpower. The player picks one; the rest are AI.
 3. **Seeds:** the seed decides the map, every district's buildings, the gangs and their starting positions. Players can share seeds.
 
+4. **Heat:** loud violence draws the **Shanghai Police Department (SHPD)**, an independent faction that is not a gang. It warns a day ahead, then raids (see Heat and the SHPD).
+
 (Factions-as-reputation-matrix and mercenaries from the first outline are parked until the territory system works.)
 
 ## Territory system (first system)
@@ -192,6 +194,57 @@ The player opens the panel from the Regard section, picks any number of rivals a
 - **Settling.** When the truce ends the borrower returns the same number of members (free ones first, then garrisons, smallest assets first). Success: deposit back and the lender's regard **+8**. If you cannot return them all, you return what you can, **lose the deposit** and the lender's regard falls by **15**. You may also **return early** (same reward) or **keep them** (the lender keeps the deposit, regard −15).
 - **Broken truce.** A loan ends at once: the members go back; if the borrower broke the truce the lender keeps the deposit, if the lender broke it the deposit is refunded. A gang that is eliminated ends its loans and truces: the survivor keeps or recovers the deposit.
 
+### Heat and the SHPD
+
+*Status: designed, not yet implemented (phase 0 has added the state and constants only). The full plan is `docs/PLAN-heat.md`; numbers live in `RULES.heat` and `TRAIT_POLICING`.*
+
+The **Shanghai Police Department (SHPD)** is an independent faction, **not a gang**: it has no members or ¥$, holds no assets, never appears in `gangs`, `relations`, `truces` or `control`, and cannot win, lose or be negotiated with. It answers **heat**.
+
+**Heat.** Every gang has heat **per district** (`heat[gang][district]`, never below 0). A gang's **total heat** is the sum over its districts, capped at 100.
+
+| Tier | Total heat | Effect |
+|---|---|---|
+| Quiet | 0 to 24 | none |
+| Watched | 25 to 49 | recruits fall 15% in districts where the gang's heat is at least 25 |
+| Hunted | 50 to 74 | warrants, a 50% chance of one a day |
+| Crackdown | 75 to 99 | one warrant a day, stronger raids, HQ buildings may be raided |
+| Lockdown | 100 | the hottest district is sealed for 3 days, two warrants a day |
+
+A gang enters a tier at its threshold and leaves it only 5 points below, so it does not flicker.
+
+**Heat gained**, in the district of the target asset, times that district's **policing** (blended from `TRAIT_POLICING` by trait share, plus 0.25 for each police station nobody holds). While a gang holds a district's police station its heat there is gained at ×0.5.
+
+| Source | Heat |
+|---|---|
+| Attack on a building | 6 |
+| Coup | 8 |
+| Threat | 3 |
+| Bribe of a **held** official | 2 |
+| Community (street takeover) | 1 |
+| Each member lost in a fight (both sides), charged to the aggressor | 0.25 |
+| Each war bot sent or defending in a fight | 1 |
+| Each member knocked out by grenades or a merc's TEC | 0.2 |
+| A raid repelled by the garrison | 5 |
+
+It counts whether or not the order succeeds, a merc's job counts for its employer (quieter by 8% per STE point), and pooled attackers each pay for their own part. Bribing a street official, reinforcing, hiring, licensing, building bots and diplomacy cost no heat.
+
+**Heat lost.** Each day every district's heat falls by 1 plus 4% of what is left. A gang that ordered no attack, coup, threat or bribe of a held official gets 2 more off each district. A **payoff** or a settled warrant lowers it further; a successful raid takes 20 off its district.
+
+**Warrants.** At the end of each day, for each living gang at Hunted or above, the SHPD may issue warrants (chance or count by tier), each against one **building** (never an official) the gang holds in its **hottest district**, at most one warrant per asset. It prefers large, thinly held, hot assets. HQ buildings are spared below Crackdown. The raid's **strength is fixed when the warrant is issued** and is public: `raid base for the tier x heat/100 x the district's policing x escalation`, at least 5% of the target's points.
+
+**Raids.** Next day, after every gang's garrison actions (so reinforcing, withdrawing and moving bots count) and before street takeovers, each warrant is carried out against the asset's defence (base, garrison, bots, armour, doubled for an HQ).
+- A warrant whose asset has left its gang's hands lapses.
+- **Raid wins:** the asset reverts to the street, **half the garrison is jailed** (lost) and the rest return to the free pool, its bots are confiscated, the gang pays a **fine of ¥$20 per point** (up to what it holds), and the gang's heat in that district falls by 20.
+- **Raid fails:** the garrison and bots take the usual defender casualties, heat in the district **rises by 5**, and for **3 days** the SHPD's raids on that gang are **1.5x** stronger.
+
+**Counters.** Settle a warrant (¥$150 per point of strength; it never happens and the district cools by 5). Pay off a district (¥$200 per heat point, rising with heat; at most 25 heat a day). Reinforce, withdraw or move bots in before the raid.
+
+**Lockdown.** At total heat 100 the hottest district is sealed for 3 days: the gang gets no income and no recruits from it and may not queue community or attack orders from or into it. Reinforcing still works. When it ends the district's heat is 60. (`RULES.heat.lockdown.enabled` is a switch for balance runs.)
+
+**AI.** Gangs see the same information a player does. A gang tolerates total heat of 40 + 40 x aggression, stops optional noisy attacks above it unless it is striking or ganging up on a runaway, pays off and answers warrants when it can.
+
+**Later.** Officials (the Police Commissioner and others) will change heat and raids through one function, `heatModifiers`. They are immune to raids until then.
+
 ### Combat
 
 Every asset a gang holds has a defence (base strength plus garrison), and an attack is a strength contest against it. All attacks on one asset are pooled and resolved together **(default)**:
@@ -212,20 +265,21 @@ A **street asset** that several gangs go for is a strength contest between the g
 
 1. **Queue:** the player queues any number of actions, choosing the strength of each. **Members (or ¥$ for hiring) are reserved when queued**; cancelling or reordering is free and refunds them. Then the player presses **End Turn**.
 2. AI gangs queue their actions (each on its own seeded random stream).
-3. **Garrison actions resolve first:** every gang's Reinforce, Withdraw, Hire, License, Refit bot and Move bot, in the **seeded random gang order for the day**. Bots sent on an order leave their garrisons now. Licences bought today work from tomorrow's orders, and Build bot orders wait for step 8b.
+3. **Garrison actions resolve first:** every gang's Reinforce, Withdraw, Hire, License, Refit bot and Move bot, in the **seeded random gang order for the day**. Then (planned) **the SHPD carries out yesterday's warrants.** Bots sent on an order leave their garrisons now. Licences bought today work from tomorrow's orders, and Build bot orders wait for step 8b.
 4. **Street takeovers** (bribe and build community): each asset goes to the strongest committed gang.
 5. **Attacks** are resolved asset by asset, as above. An attack on an asset that is no longer held by the rival it was aimed at (it was withdrawn, for example) fails and refunds. Afterwards the bots that went out and were not stationed on a won asset go home.
 6. **Control** is recalculated.
 7. **Income:** each controlled district pays its controller **¥$2,000** a day **(default)**, times the district's blended trait multiplier (see Traits), plus the small income from every asset held (see above). Recruits from districts, buildings and the HQ arrive.
 8. **Bot upkeep**, then **salaries**, are paid; any shortfall causes **desertion** (a gang that cannot pay upkeep scraps bots first, cheapest first). Then **licence fees** that fall due are paid or the licence lapses, and **savings interest** is earned.
 8b. **Bots ordered today arrive**, if their garrison still has a ganger and the gang is under its cap; otherwise the ¥$ are refunded.
+8c. **Heat is settled** (planned): the day's heat is added, payoffs and cooling applied, tiers and lockdowns updated, and the SHPD issues tomorrow's warrants.
 9. Win and loss are checked, then the day advances.
 
 There are **no passive takeovers** in this version: assets change hands only through actions.
 
 ### What the player can see
 
-**Ownership only:** you can see who holds every asset and who controls every district, and the **garrison on each asset, bots included** **(default)**, since an attack has to beat it. You can also see every rival's **licences** and **bots** (model and modules), but not whether a bot is out on an order until the day resolves. You cannot see rivals' free members or ¥$.
+**Ownership only:** you can see who holds every asset and who controls every district, and the **garrison on each asset, bots included** **(default)**, since an attack has to beat it. You can also see every rival's **licences** and **bots** (model and modules), but not whether a bot is out on an order until the day resolves. You cannot see rivals' free members or ¥$. You see your own heat in every district and, for rivals, only their **tier**. Warrants are public.
 
 ### Winning and losing
 
@@ -252,4 +306,5 @@ The core has **no buildings**. Its assets are **10 officials** worth 1,000 point
 - [ ] Gang AI, with per-gang aggression
 - [ ] Territory UI: gang pick screen, action queue, End Turn, ownership on the map, district asset list
 - [x] Upgrades: corporate licences, war bots with modules, upgrade AI, Licences & bots panel (prices, fees and AI spending still to be tuned)
+- [ ] Heat and the SHPD (`docs/PLAN-heat.md`): [x] phase 0 state and constants; [ ] heat gains and decay; [ ] warrants and raids; [ ] payoff and AI; [ ] lockdown; [ ] balance
 - [ ] Trait effects, events, saves and replay
