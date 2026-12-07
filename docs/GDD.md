@@ -230,6 +230,8 @@ A gang enters a tier at its threshold and leaves it only 5 points below, so it d
 
 It counts whether or not the order succeeds, a merc's job counts for its employer (quieter by 8% per STE point), and pooled attackers each pay for their own part. Bribing a street official, reinforcing, hiring, licensing, building bots and diplomacy cost no heat.
 
+**Late start.** The SHPD notices nothing before day 40 (`RULES.heat.startDay`): no heat is gained, so no warrants, raids or lockdowns. Without this delay heat took the early edge away from aggressive gangs (balance study, 200 games per setting: aggressive early win rate 10.7% with heat from day 1, 16.2% from day 40, 15.3% with no heat).
+
 **Watched penalty.** Where your heat in a district is 25 or more, recruits from it (district, recruiter buildings and HQ) fall by 15%.
 
 **Heat lost.** Each day every district's heat falls by 1 plus 4% of what is left. A gang that ordered no attack, coup, threat or bribe of a held official gets 2 more off each district. A **payoff** or a settled warrant lowers it further; a successful raid takes 20 off its district.
