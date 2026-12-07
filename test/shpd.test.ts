@@ -43,6 +43,10 @@ import {
   type Planner,
 } from "../src/core";
 
+// the suite plays from day 1, so the SHPD is on from the start here; "the SHPD starts late" below turns the delay back on
+const DEFAULT_START = RULES.heat.startDay;
+(RULES.heat as { startDay: number }).startDay = 1;
+
 const idle: Planner = () => [];
 const started = (seed = "heat-1"): GameState => step(generateGame(seed), { type: "choose-gang", gang: "g0" });
 
@@ -979,5 +983,31 @@ describe("lockdown: sealing a district", () => {
     const s = lockRow(s0, heldDistrict(s0, "g1"), s0.day + 3, "g1");
     const dead: GameState = { ...s, gangs: { ...s.gangs, g1: { ...s.gangs.g1!, alive: false, eliminatedOnDay: 1 } } };
     expect(endDay(dead, idle).shpd.lockdowns.filter((l) => l.gang === "g1")).toHaveLength(0);
+  });
+});
+
+describe("the SHPD starts late", () => {
+  const attackDay = (startDay: number) => {
+    const rules = RULES.heat as { startDay: number };
+    const old = rules.startDay;
+    rules.startDay = startDay;
+    try {
+      const s0 = started("late-1");
+      const a = rivalBuilding(s0);
+      const s = queue(
+        { ...s0, gangs: { ...s0.gangs, g0: { ...s0.gangs.g0!, free: 200, credits: 1e6 } } },
+        { kind: "attack", asset: a.id, members: 50 },
+      );
+      return heatTotal(endDay(s, idle).heat.g0);
+    } finally {
+      rules.startDay = old;
+    }
+  };
+  it("gains no heat before the start day, and does from it", () => {
+    expect(attackDay(5)).toBe(0);
+    expect(attackDay(1)).toBeGreaterThan(0);
+  });
+  it("defaults to a day after the opening", () => {
+    expect(DEFAULT_START).toBeGreaterThan(1);
   });
 });

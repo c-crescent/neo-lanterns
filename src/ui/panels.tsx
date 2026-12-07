@@ -378,6 +378,9 @@ function ShpdCard({
           {TIER_NAME[tier]} · {total}
         </span>
       </div>
+      {game.day < RULES.heat.startDay && (
+        <small className="shpd-sub">The SHPD is not watching yet: heat starts on day {RULES.heat.startDay}.</small>
+      )}
       <small className="shpd-sub">
         {next ? `${next.need} more for ${TIER_NAME[next.tier]}. ` : ""}
         {tierRank(tier) >= tierRank("hunted") ? "The SHPD is issuing warrants." : "Warrants start at Hunted."}

@@ -209,6 +209,8 @@ export const RULES = {
   logLimit: 200,
   // heat and the SHPD (docs/GDD.md, "Heat and the SHPD"). Nothing reads these yet: phase 0.
   heat: {
+    /** The SHPD notices nothing before this day: no heat is gained, so no warrants, raids or lockdowns. */
+    startDay: 40,
     /** A gang's total heat (the sum over its districts) is capped here. */
     max: 100,
     /** Total heat at which each tier starts. A gang drops back a tier only `tierHysteresis` below its threshold. */

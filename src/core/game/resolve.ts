@@ -108,7 +108,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const heatLedger: Record<GangId, Record<string, number>> = {};
   const loud = new Set<GangId>(); // gangs that ordered an attack, coup, threat or a bribe aimed at a held official
   const warm = (gang: GangId, district: string, base: number, merc?: Merc) => {
-    if (base <= 0) return;
+    if (base <= 0 || s.day < RULES.heat.startDay) return;
     const d = s.world.districts[district]!;
     const gain = heatGain(base, heatMultiplier(d, precincts[district] ?? [], gang), merc ? mercQuiet(merc.stats.ste) : 0);
     const row = (heatLedger[gang] ??= {});
