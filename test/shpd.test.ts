@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   HEAT_TIERS,
   RULES,
@@ -45,6 +45,7 @@ import {
 
 // the suite plays from day 1, so the SHPD is on from the start here; "the SHPD starts late" below turns the delay back on
 const DEFAULT_START = RULES.heat.startDay;
+const DEFAULT_LOCKDOWN = RULES.heat.lockdown.enabled;
 (RULES.heat as { startDay: number }).startDay = 1;
 
 const idle: Planner = () => [];
@@ -410,10 +411,12 @@ describe("issuing warrants", () => {
   });
 
   it("gives a warrant only to living gangs, and keeps ids unique across days", () => {
-    let s = withHeat(started("heat-ids"), { d00: 0 });
+    const d0 = started("heat-ids");
+    const hot = Object.keys(d0.world.districts).sort()[3]!;
+    let s = d0;
     const seen = new Set<string>();
     for (let i = 0; i < 25; i++) {
-      s = endDay(s);
+      s = endDay(withHeat(s, { [hot]: 90 })); // topped up each day: the AI's lie-low and the halved gains would otherwise keep it cool
       for (const w of s.shpd.warrants) {
         expect(seen.has(w.id)).toBe(false);
         seen.add(w.id);
@@ -866,6 +869,14 @@ const lockRow = (s: GameState, district: string, until = s.day + 2, gang = "g0")
 const heldDistrict = (s: GameState, gang = "g0") => s.gangs[gang]!.hq;
 
 describe("lockdown: sealing a district", () => {
+  // shipped off (see RULES.heat.lockdown); the rules are still tested with it switched on
+  beforeAll(() => {
+    (RULES.heat.lockdown as { enabled: boolean }).enabled = true;
+  });
+  afterAll(() => {
+    (RULES.heat.lockdown as { enabled: boolean }).enabled = DEFAULT_LOCKDOWN;
+  });
+
   it("lockedFor holds through the last day and only for that gang and district", () => {
     const s = lockRow(started("lock-a"), "d1", 5);
     expect(lockdownOf(s, "g0", "d1")?.until).toBe(5);
@@ -1009,5 +1020,11 @@ describe("the SHPD starts late", () => {
   });
   it("defaults to a day after the opening", () => {
     expect(DEFAULT_START).toBeGreaterThan(1);
+  });
+});
+
+describe("shipped heat settings", () => {
+  it("ships with lockdown off, to be rethought (balance runs showed it broke the aggressive-early curve)", () => {
+    expect(DEFAULT_LOCKDOWN).toBe(false);
   });
 });

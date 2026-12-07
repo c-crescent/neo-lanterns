@@ -230,7 +230,7 @@ A gang enters a tier at its threshold and leaves it only 5 points below, so it d
 
 It counts whether or not the order succeeds, a merc's job counts for its employer (quieter by 8% per STE point), and pooled attackers each pay for their own part. Bribing a street official, reinforcing, hiring, licensing, building bots and diplomacy cost no heat.
 
-**Late start.** The SHPD notices nothing before day 20 (`RULES.heat.startDay`): no heat is gained, so no warrants, raids or lockdowns. Without this delay heat took the early edge away from aggressive gangs (balance study, 200 games per setting: aggressive early win rate 10.7% with heat from day 1, 10.4% from day 20, 16.2% from day 40, 15.3% with no heat; day 20 is the current setting and is the baseline for further tuning).
+**Late start.** The SHPD notices nothing before day 20 (`RULES.heat.startDay`): no heat is gained, so no warrants, raids or lockdowns. Without this delay heat took the early edge away from aggressive gangs (first balance study, 200 games per setting: aggressive early win rate 10.7% with heat from day 1, 10.4% from day 20, 16.2% from day 40, 15.3% with no heat; day 20 is the current setting and is the baseline for further tuning).
 
 **Watched penalty.** Where your heat in a district is 25 or more, recruits from it (district, recruiter buildings and HQ) fall by 15%.
 
@@ -244,6 +244,8 @@ It counts whether or not the order succeeds, a merc's job counts for its employe
 - **Raid fails:** the garrison and bots take the usual defender casualties, heat in the district **rises by 5**, and for **3 days** the SHPD's raids on that gang are **1.5x** stronger.
 
 **Counters.** Settle a warrant (¥$150 per point of strength, rounded up; it never happens and the district cools by 5). Pay off a district: buy whole points of heat off one district for `¥$200 x (1 + the district's heat / 50)` each, at most 25 heat a day across all districts and one payoff per district a day; the price is reserved when queued, the heat comes off at the end of the day before cooling, and any part that is no longer there (a raid's relief took it) is refunded. A payoff and a settled warrant in the same district do not stack. Reinforce, withdraw or move bots in before the raid.
+
+**Lockdown (shipped OFF, to be rethought).** Balance runs showed lockdown lifts aggressive gangs late and hurts cautious ones, breaking the intended curve (aggressive wins early and fades after day 80; cautious the opposite). `RULES.heat.lockdown.enabled` is `false`; the rules, UI and tests stay in place. Ideas to try: a shorter seal, a lower reset heat, or a seal that does not cut recruits. What follows describes the rules when it is on.
 
 **Lockdown.** At total heat 100 the hottest district is sealed for 3 days: the gang gets no income and no recruits from it, it is not a base for distance, and it may not queue community, attack, coup, threat or bribe orders (or merc jobs) into it. It starts the day after the tier is reached. Reinforcing, withdrawing and bots still work. When it ends the district's heat is 60. (`RULES.heat.lockdown.enabled` is a switch for balance runs.)
 

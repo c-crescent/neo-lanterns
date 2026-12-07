@@ -282,3 +282,13 @@ Each phase is independently shippable, passes `npm test`, `npm run typecheck`, `
 | 4 | The SHPD's heat is shown in the reputation menu, as a separate block that shows your heat in the currently selected district | Section 9: distinct SHPD card under the gang list, selected-district heat first, then overall, markers and Payoff |
 
 Defaults I will use for the rest unless you say otherwise: the SHPD never attacks outside raids; officials are immune; no tip-off in this release; version 0.7.0 Alpha for the first heat phase; the long name "Shanghai Police Department" in log lines and "SHPD" on badges.
+
+## 18. Balance result (phase 5)
+
+Target: aggressive gangs win early and fade after day 80; cautious gangs the opposite (heat off is the reference: aggressive 16.1% early / 4.3% late, cautious 4.1% / 13.8%, 400 games).
+
+Shipped: heat starts on day 20 (`startDay`), all heat gains halved, **lockdown off**. 400 games: cautious 4.1 / 14.1, balanced 10.0 / 12.0, aggressive 14.7 / 4.9 (win rate per seat, early / late). Every figure is within about 1.5 points of heat off.
+
+What mattered: full gains cut aggressive early wins and raised cautious eliminations (28% vs 17%); lockdown lifted aggressive late wins and hurt cautious; raid strength, AI tolerance and the harassment penalty moved little. Starting heat later helped aggressive early wins (day 40 best) but day 20 was chosen as the baseline.
+
+**To rethink:** lockdown (see GDD). Study tooling: `NL_HEAT='{"gain":{"attack":3}}'` merges overrides into `RULES.heat` for `npm run study`.

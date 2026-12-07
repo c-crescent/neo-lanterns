@@ -218,20 +218,20 @@ export const RULES = {
     tierHysteresis: 5,
     /** Base heat gained in the target's district, before policing and mercs' stealth. */
     gain: {
-      attack: 6,
-      coup: 8,
-      threaten: 3,
+      attack: 3,
+      coup: 4,
+      threaten: 1.5,
       /** Only a bribe aimed at a held official. */
-      bribe: 2,
-      community: 1,
+      bribe: 1,
+      community: 0.5,
       /** Per member lost in a fight, both sides, charged to the aggressor. */
-      perCasualty: 0.25,
+      perCasualty: 0.125,
       /** Per war bot sent or defending in a fight. */
-      perBot: 1,
+      perBot: 0.5,
       /** Per member knocked out by grenades or a merc's TEC before an assault. */
-      perKnock: 0.2,
+      perKnock: 0.1,
       /** A raid repelled by the garrison. */
-      copFight: 5,
+      copFight: 2.5,
     },
     /** A merc job is quieter by this much per STE point. */
     mercStealth: 0.08,
@@ -267,8 +267,11 @@ export const RULES = {
     /** Watched and above: recruits fall this much in a district where the gang's heat is at least the Watched threshold. */
     harassment: 0.15,
     lockdown: {
-      /** Off switch for balance runs. */
-      enabled: true,
+      /**
+       * Off switch. SHIPPED OFF: balance runs showed lockdown lifts aggressive gangs late and hurts cautious ones,
+       * so it broke the intended early-aggressive / late-cautious curve. The rules and UI stay; to be rethought.
+       */
+      enabled: false,
       days: 3,
       /** The district's heat after the lockdown ends. */
       resetHeat: 60,
