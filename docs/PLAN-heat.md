@@ -171,12 +171,16 @@ Because AI gangs also draw raids, expect the overall tempo of AI wars to slow. T
 - **Header:** a heat pill for the player (tier colour, exact number, tooltip with per-district breakdown and next tier). SHPD gets a neutral badge and a small blue-white shield/siren icon; never a gang hue (gold/black/red are reserved for the neutral UI).
 - **Map:** a heat overlay toggle shows per-district heat for the player's gang (a flickering red-blue edge on hot districts). Districts under warrant show a warrant marker. Lockdown districts are visibly sealed.
 - **District panel:** a "Policing" row (presence value and precincts) and, for the player, "Heat here". The warrant target asset row is tagged **WARRANT: raid strength S vs your defence D** with a red/green hint, and the action buttons (Reinforce, Withdraw, Settle) sit right there.
-- **Reputation menu ("Regard for you", `StatusPanel` in `src/ui/panels.tsx`), confirmed:** the SHPD gets its own row at the top of the list, so the player can read their standing with the police at a glance next to every gang's regard.
-  - Label: a neutral badge and **SHPD** (a siren glyph instead of a gang `Dot`; never a gang hue). Because the section is "Regard for you", the value reads as the SHPD's attitude towards the player: the player's **own total heat** (exact number) with the **tier name** in the tier colour, for example `Hunted · 62`.
-  - Tooltip: per-district breakdown (district, heat, policing multiplier), the next tier and how much heat to get there, today's decay, and any warrant or lockdown in force (with the raid strength it would use).
-  - Extra markers on the value: a 🚨 when you have a warrant outstanding, 🔒 during a lockdown. Colour follows the tier (Quiet muted, Watched amber, Hunted orange, Crackdown red-blue flicker, Lockdown solid with lock).
-  - **Rival tiers, confirmed tier only:** each rival's row gets a small tier tag after the regard number (`Watched`, `Hunted`...) with no exact figure, so you can see who the police are leaning on. Quiet is shown as nothing, to avoid noise.
-  - The **Payoff** control lives in the same section, beside the existing Negotiate button (a number field and a "Pay off" button), since this is where the player looks at the SHPD. The Status panel Heat section from the earlier draft is merged into this row, so the information is in one place.
+- **Reputation menu ("Regard for you", `StatusPanel` in `src/ui/panels.tsx`), confirmed:** the SHPD is shown as **its own block, visibly separate from the gangs**, because it is not a gang and cannot be negotiated with.
+  - **Layout:** the section keeps its gang list exactly as today (Dot, name, regard, now with tier tags). Below it, after a divider, sits a distinct **SHPD card** with its own sub-heading ("Shanghai Police Department") and a neutral siren badge, a different background and a thin blue-white border so it cannot be read as another gang row. Never a gang hue (gold/black/red stay reserved for the neutral UI).
+  - **Card contents, top to bottom:**
+    1. **Selected district:** the name of the district currently selected on the map and **your heat there** (exact number, tier colour, a small bar toward the next tier), for example `Port Kessa · 41 (Watched)`. Also shown for that district: its policing multiplier and whether it has a precinct. If no district is selected the line reads "Select a district to see your heat there".
+    2. **Overall:** your total heat across the city and its tier, for example `Hunted · 62`.
+    3. **Markers:** 🚨 and the raid strength when you have a warrant outstanding (naming the target asset), 🔒 and days left during a lockdown.
+    4. **Payoff:** a number field and a "Pay off" button for the selected district, showing the price (`payoffPrice`), the daily cap left and the heat it would remove. Disabled with a reason when no district is selected or it has no heat.
+  - **Tooltip on the card:** the per-district breakdown of all your heat (district, heat, policing multiplier), today's decay, and the next tier threshold.
+  - **Wiring:** `App.tsx` already holds `selected`; it passes it to `StatusPanel` as a new `selected` prop (it only goes to `DistrictPanel` and the map today). Selecting a district updates the card at once with no game action.
+  - **Rival tiers, tier only (confirmed):** each rival's row shows a small tier tag after the regard number (`Watched`, `Hunted`...), no exact figure. Quiet shows nothing.
   - The negotiation panel's rival list is unchanged: the SHPD cannot be negotiated with, only paid.
 - **Log:** SHPD messages in a neutral colour. Tooltips on every icon, per the project's existing UI style.
 - **Day summary toast** (if one exists): "SHPD raided X" and "Warrant issued for Y".
@@ -271,6 +275,6 @@ Each phase is independently shippable, passes `npm test`, `npm run typecheck`, `
 | 1 | Heat is per district per gang | Section 2.1 fixed; no fallback needed |
 | 2 | Lockdown is implemented in the first release | Section 5.4; the `enabled` switch stays for balance runs, default on |
 | 3 | Rivals' heat is shown as a tier only | Section 9: tier tag on each rival's row; exact heat for the player only |
-| 4 | The SHPD's heat is shown in the reputation menu | Section 9: SHPD row in "Regard for you", Payoff control beside Negotiate |
+| 4 | The SHPD's heat is shown in the reputation menu, as a separate block that shows your heat in the currently selected district | Section 9: distinct SHPD card under the gang list, selected-district heat first, then overall, markers and Payoff |
 
 Defaults I will use for the rest unless you say otherwise: the SHPD never attacks outside raids; officials are immune; no tip-off in this release; version 0.7.0 Alpha for the first heat phase; the long name "Shanghai Police Department" in log lines and "SHPD" on badges.
