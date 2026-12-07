@@ -1,6 +1,6 @@
 # Plan: Heat and the Shanghai Police Department (SHPD)
 
-Status: **draft for review. Nothing is implemented.** Items marked **(decision)** are open questions with my recommendation. Every number is a placeholder for `constants.ts` and the balance harness, in line with the GDD's convention.
+Status: **draft, revision 2. Nothing is implemented.** Decisions 1 to 3 and the reputation-menu row are confirmed by the user (see section 17); the other **(decision)** items keep my recommendation as the default until you say otherwise. Every number is a placeholder for `constants.ts` and the balance harness, in line with the GDD's convention.
 
 ## 1. Goal and design intent
 
@@ -24,7 +24,7 @@ Design constraints I am holding myself to:
 ### 2.1 Heat
 
 - Stored per gang **and per district**: `heat[gang][district]`. A gang's **total heat** is the sum over its districts, capped at 100. The per-district split decides **where** the SHPD acts; the total decides **how hard**.
-- **(decision)** Per-district vs one global number per gang. Recommendation: per-district. It gives raids a geography ("they come where you were loud"), rewards spreading operations, and explains the map overlay. The simple fallback (one number plus a "hottest district" field) is cheaper but less interesting. The rest of this plan assumes per-district; the fallback changes only section 3 and the UI overlay.
+- **Confirmed: per district per gang.** It gives raids a geography ("they come where you were loud"), rewards spreading operations, and explains the map overlay.
 - Heat is a number with two decimals (rounded like ¥$), never negative.
 
 ### 2.2 Heat tiers
@@ -117,7 +117,7 @@ Runs **after garrison actions (reinforce, withdraw, move bot) and before street 
 
 ### 5.4 Lockdown (heat 100)
 
-The hottest district is **sealed for 3 days**: the gang gets no income and no recruits from it, and the gang cannot queue community or attack orders **from** or **into** it (members can still be reinforced). Two warrants are issued. When the lockdown ends, that district's heat resets to 60. **(decision)** I'd start with lockdown **off** (a constants flag) and ship Hunted/Crackdown first; it is the most disruptive tier and the one most likely to need tuning.
+**Confirmed: lockdown ships in the first release** (`RULES.heat.lockdown.enabled` stays as a switch for balance runs, default **on**). The hottest district is **sealed for 3 days**: the gang gets no income and no recruits from it, and the gang cannot queue community or attack orders **from** or **into** it (members can still be reinforced). Two warrants are issued. When the lockdown ends, that district's heat resets to 60. It is the most disruptive tier, so it gets its own phase (14, phase 4) and its own balance pass, but it is part of the first release.
 
 ### 5.5 Soft effects (Watched and above)
 
@@ -171,8 +171,13 @@ Because AI gangs also draw raids, expect the overall tempo of AI wars to slow. T
 - **Header:** a heat pill for the player (tier colour, exact number, tooltip with per-district breakdown and next tier). SHPD gets a neutral badge and a small blue-white shield/siren icon; never a gang hue (gold/black/red are reserved for the neutral UI).
 - **Map:** a heat overlay toggle shows per-district heat for the player's gang (a flickering red-blue edge on hot districts). Districts under warrant show a warrant marker. Lockdown districts are visibly sealed.
 - **District panel:** a "Policing" row (presence value and precincts) and, for the player, "Heat here". The warrant target asset row is tagged **WARRANT: raid strength S vs your defence D** with a red/green hint, and the action buttons (Reinforce, Withdraw, Settle) sit right there.
-- **Status panel:** a Heat section with tier, decay hint, and a **Payoff** button with a number field (like Hire).
-- **Rivals list:** each rival's tier (public).
+- **Reputation menu ("Regard for you", `StatusPanel` in `src/ui/panels.tsx`), confirmed:** the SHPD gets its own row at the top of the list, so the player can read their standing with the police at a glance next to every gang's regard.
+  - Label: a neutral badge and **SHPD** (a siren glyph instead of a gang `Dot`; never a gang hue). Because the section is "Regard for you", the value reads as the SHPD's attitude towards the player: the player's **own total heat** (exact number) with the **tier name** in the tier colour, for example `Hunted · 62`.
+  - Tooltip: per-district breakdown (district, heat, policing multiplier), the next tier and how much heat to get there, today's decay, and any warrant or lockdown in force (with the raid strength it would use).
+  - Extra markers on the value: a 🚨 when you have a warrant outstanding, 🔒 during a lockdown. Colour follows the tier (Quiet muted, Watched amber, Hunted orange, Crackdown red-blue flicker, Lockdown solid with lock).
+  - **Rival tiers, confirmed tier only:** each rival's row gets a small tier tag after the regard number (`Watched`, `Hunted`...) with no exact figure, so you can see who the police are leaning on. Quiet is shown as nothing, to avoid noise.
+  - The **Payoff** control lives in the same section, beside the existing Negotiate button (a number field and a "Pay off" button), since this is where the player looks at the SHPD. The Status panel Heat section from the earlier draft is merged into this row, so the information is in one place.
+  - The negotiation panel's rival list is unchanged: the SHPD cannot be negotiated with, only paid.
 - **Log:** SHPD messages in a neutral colour. Tooltips on every icon, per the project's existing UI style.
 - **Day summary toast** (if one exists): "SHPD raided X" and "Warrant issued for Y".
 
@@ -190,7 +195,8 @@ Because AI gangs also draw raids, expect the overall tempo of AI wars to slow. T
 | `src/core/game/actions.ts` | Validation for `payoff` and `settle` |
 | `src/core/game/ai.ts` | Heat budget, payoff, warrant response, attack target weighting |
 | `src/core/index.ts` | Export new module if I put the SHPD helpers in a new `src/core/game/shpd.ts` (recommended, to keep `resolve.ts` from growing further: it is already 867 lines) |
-| `src/ui/*` | Header pill, map overlay, district panel, status panel, rivals list |
+| `src/ui/panels.tsx` | SHPD row and rival tier tags in "Regard for you", Payoff control, warrant tag on asset rows |
+| `src/ui/*` (other) | Header pill, map overlay, district panel |
 | `test/*` | See section 12 |
 | `test/balance/*` | Heat metrics in the harness (see 13) |
 
@@ -249,11 +255,22 @@ Each phase is independently shippable, passes `npm test`, `npm run typecheck`, `
 
 ## 16. Open questions for you
 
-1. Per-district heat (recommended) or one number per gang?
+1. ~~Per-district heat or one number per gang?~~ **Per district per gang (confirmed).**
 2. Should the SHPD ever **attack gangs outside raids**, such as patrols killing free members? I recommend no.
 3. Should officials, especially the Police Commissioner, be raided or arrested? I assume no until the official-ability work.
-4. Do you want **lockdown** in the first release? I recommend a constants flag that starts off.
-5. Is **exact rival heat** visible, or only tiers? I recommend only tiers.
+4. ~~Lockdown in the first release?~~ **Yes (confirmed).**
+5. ~~Exact rival heat visible or only tiers?~~ **Tier only (confirmed).**
 6. Is the **tip-off** action wanted, as a later follow-up?
 7. Version bump: 0.7.0 Alpha for phase 1 or 2?
 8. Anything about the SHPD's name, voice or look you want fixed now (for example the "Shanghai Police Department" long name in logs, "SHPD" on badges)?
+
+## 17. Decisions so far
+
+| # | Decision | Effect on this plan |
+|---|---|---|
+| 1 | Heat is per district per gang | Section 2.1 fixed; no fallback needed |
+| 2 | Lockdown is implemented in the first release | Section 5.4; the `enabled` switch stays for balance runs, default on |
+| 3 | Rivals' heat is shown as a tier only | Section 9: tier tag on each rival's row; exact heat for the player only |
+| 4 | The SHPD's heat is shown in the reputation menu | Section 9: SHPD row in "Regard for you", Payoff control beside Negotiate |
+
+Defaults I will use for the rest unless you say otherwise: the SHPD never attacks outside raids; officials are immune; no tip-off in this release; version 0.7.0 Alpha for the first heat phase; the long name "Shanghai Police Department" in log lines and "SHPD" on badges.
