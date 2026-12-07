@@ -1,4 +1,5 @@
-import type { Asset, District, DistrictId, GameState, GangId, HeatTier } from "../types";
+import type { Rng } from "../rng/rng";
+import type { Asset, AssetId, District, DistrictId, GameState, GangId, HeatTier } from "../types";
 import { RULES, TRAIT_POLICING } from "./constants";
 import { assetIds, blendTraits } from "./rules";
 
@@ -100,4 +101,74 @@ export function settleHeat(
     room = round2(room - add);
   }
   return out;
+}
+
+// ---- warrants and raids
+
+/** What it costs to settle a warrant: ¥$ per point of raid strength, rounded up. */
+export const settlePrice = (strength: number): number => Math.ceil(strength * RULES.heat.settle.perStrength - 1e-9);
+
+/** How many warrants a gang at this tier gets today: `roll` (0..1) decides the Hunted gang's coin flip. */
+export function warrantCount(tier: HeatTier, roll: number): number {
+  if (tier === "hunted") return roll < RULES.heat.warrants.hunted ? 1 : 0;
+  if (tier === "crackdown") return RULES.heat.warrants.crackdown;
+  if (tier === "lockdown") return RULES.heat.warrants.lockdown;
+  return 0;
+}
+
+/**
+ * The strength of a raid, fixed when its warrant is issued: the tier's base, times the gang's total heat
+ * (as a share of the cap) and the district's policing, stronger while the gang is escalated, and never
+ * less than a share of the target's points.
+ */
+export function raidStrength(tier: HeatTier, total: number, policing: number, points: number, escalated: boolean): number {
+  const base = tier === "hunted" || tier === "crackdown" || tier === "lockdown" ? RULES.heat.raidBase[tier] : 0;
+  const s = base * (total / RULES.heat.max) * policing * (escalated ? RULES.heat.escalationMultiplier : 1);
+  return round2(Math.max(s, RULES.heat.raidMinPerPoint * points));
+}
+
+/**
+ * The buildings the SHPD names for a gang, `count` at most: from its hottest district first, then the next.
+ * Large, thinly held assets in hot districts are likelier. Officials are immune, HQ buildings are spared
+ * below Crackdown, and `taken` assets (already under a warrant) are skipped. `rng` is the gang's own stream.
+ */
+export function warrantTargets(
+  assets: Record<string, Asset>,
+  rows: Record<DistrictId, number> | undefined,
+  gang: GangId,
+  tier: HeatTier,
+  count: number,
+  rng: Rng,
+  taken: ReadonlySet<AssetId> = new Set(),
+): Asset[] {
+  const heat = rows ?? {};
+  const total = Math.max(1, heatTotal(heat));
+  const hqOk = tierRank(tier) >= tierRank(RULES.heat.hqFromTier);
+  const districts = Object.keys(heat)
+    .filter((d) => heat[d]! > 0)
+    .sort((a, b) => heat[b]! - heat[a]! || (a < b ? -1 : 1));
+  const out: Asset[] = [];
+  for (const d of districts) {
+    const pool = assetIds(assets)
+      .map((id) => assets[id]!)
+      .filter((a) => a.district === d && a.holder === gang && a.kind === "building" && !taken.has(a.id) && (hqOk || !a.hq));
+    while (out.length < count && pool.length) {
+      const pick = rng.weighted(
+        pool.map((a) => ({ item: a, weight: (a.points * (1 + heat[d]! / total)) / (1 + a.garrison) })),
+      );
+      out.push(pick);
+      pool.splice(pool.indexOf(pick), 1);
+    }
+    if (out.length >= count) break;
+  }
+  return out;
+}
+
+/** Take heat off one district (a raid's relief, a settled warrant), dropping the row when it reaches zero. */
+export function coolDistrict(heat: GameState["heat"], gang: GangId, district: DistrictId, by: number): void {
+  const rows = heat[gang];
+  if (!rows || rows[district] === undefined) return;
+  const left = round2(rows[district]! - by);
+  if (left > 0) rows[district] = left;
+  else Reflect.deleteProperty(rows, district);
 }

@@ -409,6 +409,7 @@ export function reservation(a: QueuedAction): { members: number; credits: number
     case "license":
     case "build-bot":
     case "refit-bot":
+    case "settle":
       return { members: 0, credits: a.credits };
     case "ceo-repay":
     case "bribe":

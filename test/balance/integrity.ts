@@ -58,6 +58,11 @@ const audit = (s: GameState, where: string) => {
     if (sum > RULES.heat.max + 0.01) note("heat over the cap", `${where} ${g.id} ${sum}`);
   }
   if (s.shpd.warrants.some((w) => !s.gangs[w.gang]?.alive)) note("warrant for a dead gang", where);
+  for (const w of s.shpd.warrants) {
+    const asset = s.assets[w.asset];
+    if (!asset || asset.kind !== "building" || asset.holder !== w.gang) note("warrant not on a held building", `${where} ${w.id}`);
+    if (!(w.strength > 0)) note("warrant strength invalid", `${where} ${w.id}`);
+  }
   const perAsset: Record<string, number> = {};
   for (const b of Object.values(s.warbots)) {
     const a = b.asset ? s.assets[b.asset] : undefined;

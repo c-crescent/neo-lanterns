@@ -45,6 +45,7 @@ import {
   totalMembers,
   type DayContext,
 } from "./rules";
+import { settlePrice } from "./shpd";
 
 /**
  * An AI gang that uses every system, so it can drive balance runs. Every day it: proposes truces and borrows
@@ -142,6 +143,33 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   // Patient gangs plan for it; hotheads live fast.
   const reserve = Math.max(hoard, savings) + deficit * RULES.aiDeficitDays * patience;
   let spare = g.credits - reserve; // credits above the cushion: for a merc, then hiring, then bribes
+
+  // The SHPD's warrants are public and fixed a day ahead. For each one against it, the gang holds the asset
+  // if that is cheap in members, else pays to settle it, else holds it anyway if it can, else walks away.
+  const warranted = new Set<string>();
+  for (const w of s.shpd.warrants) {
+    const a = s.assets[w.asset];
+    if (w.gang !== g.id || !a || a.holder !== g.id) continue;
+    warranted.add(a.id);
+    const botPow = botsPower(botsOn(s.warbots, a.id), g);
+    const armour = ctx.mods[g.id]?.defence ?? 0;
+    const holds = (garrison: number) => defenceOf({ ...a, garrison }, botPow, armour) > w.strength * 1.1;
+    if (holds(a.garrison)) continue;
+    let add = 0;
+    while (add < free && !holds(a.garrison + add)) add++;
+    const holdable = holds(a.garrison + add);
+    const price = settlePrice(w.strength);
+    if (holdable && add <= free * 0.35) {
+      out.push({ kind: "reinforce", asset: a.id, members: add });
+      free -= add;
+    } else if (g.credits - price >= lean) {
+      out.push({ kind: "settle", warrant: w.id, credits: price });
+      spare -= price;
+    } else if (holdable) {
+      out.push({ kind: "reinforce", asset: a.id, members: add });
+      free -= add;
+    } else if (!a.hq && !botsOn(s.warbots, a.id).length) out.push({ kind: "withdraw", asset: a.id });
+  }
 
   // bid on the strongest merc it can afford, more boldly the more aggressive it is (a mobilised gang bids on several)
   if (spare > 0 && (mobilised || rng.next() < 0.5 + aggr * 0.4)) {
@@ -318,6 +346,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const posture = (0.04 + patience * RULES.aiPosture) * (1 - RULES.aiLax * g.aggression * weary) * (mobilised ? RULES.aiMobilisePosture : 1);
   const mine = all.filter((a) => a.holder === g.id).sort((x, y) => y.points - x.points || (x.id < y.id ? -1 : 1));
   for (const a of mine) {
+    if (warranted.has(a.id)) continue; // its garrison is already decided
     const want = ceilSafe(posture * a.points * (a.hq ? 1.3 : 1));
     // a garrison far above its posture goes back to work; a tiny asset that eats a crew is dropped
     // (a gang about to strike frees crews from its garrisons to do it with)

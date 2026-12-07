@@ -37,6 +37,15 @@ export function App() {
     return out;
   }, [game.control, game.gangs]);
 
+  const warrantCounts = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const w of game.shpd.warrants) {
+      const d = game.assets[w.asset]?.district;
+      if (d) out[d] = (out[d] ?? 0) + 1;
+    }
+    return out;
+  }, [game.shpd.warrants, game.assets]);
+
   const playing = game.status.kind === "playing";
   const newGame = (seed: string) => {
     setGame(generateGame(seed));
@@ -150,6 +159,7 @@ export function App() {
             world={game.world}
             owners={owners}
             {...(playing && heatOn && game.player ? { heat: game.heat[game.player] ?? {} } : {})}
+            warrants={warrantCounts}
             selected={selected}
             onSelect={setSelected}
           />

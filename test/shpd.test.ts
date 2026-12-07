@@ -6,8 +6,18 @@ import {
   SHPD_SHORT,
   TRAIT_INCOME,
   TRAIT_POLICING,
+  Rng,
+  casualties,
   cooled,
+  defenceOf,
   endDay,
+  makeContext,
+  planGang,
+  raidStrength,
+  settlePrice,
+  validate,
+  warrantCount,
+  warrantTargets,
   generateGame,
   heatGain,
   heatMultiplier,
@@ -271,5 +281,355 @@ describe("heat determinism", () => {
     expect(JSON.parse(JSON.stringify(a.heat))).toEqual(a.heat);
     expect(Object.values(a.heat).flatMap((r) => Object.values(r)).every((v) => v > 0)).toBe(true);
     expect(Object.values(a.heat).some((r) => Object.keys(r).length > 0)).toBe(true);
+  });
+});
+
+// ---- phase 2: warrants, raids, settling
+
+const mine = (s: GameState, gang = "g0") =>
+  Object.values(s.assets).find((a) => a.holder === gang && a.kind === "building" && !a.hq)!;
+/** A state where `gang` holds `asset` with `garrison` members and a warrant of `strength` stands against it. */
+function raided(seed: string, strength: number, garrison = 10, gang = "g0") {
+  const s0 = started(seed);
+  const a = mine(s0, gang);
+  const s: GameState = {
+    ...s0,
+    assets: { ...s0.assets, [a.id]: { ...a, garrison } },
+    gangs: { ...s0.gangs, [gang]: { ...s0.gangs[gang]!, free: 200, credits: 1e6 } },
+    heat: { ...s0.heat, [gang]: { [a.district]: 30 } },
+    shpd: { ...s0.shpd, warrants: [{ id: "w1", gang, asset: a.id, strength, issuedDay: s0.day - 1 }], nextWarrant: 2 },
+  };
+  return { s, a };
+}
+
+describe("warrant maths", () => {
+  it("issues warrants by tier", () => {
+    expect(warrantCount("quiet", 0)).toBe(0);
+    expect(warrantCount("watched", 0)).toBe(0);
+    expect(warrantCount("hunted", 0.1)).toBe(1);
+    expect(warrantCount("hunted", 0.9)).toBe(0);
+    expect(warrantCount("crackdown", 0.99)).toBe(1);
+    expect(warrantCount("lockdown", 0.99)).toBe(2);
+  });
+
+  it("scales raid strength with tier, heat, policing and escalation, with a floor", () => {
+    const base = raidStrength("hunted", 60, 1, 10, false);
+    expect(base).toBeCloseTo(RULES.heat.raidBase.hunted * 0.6, 2);
+    expect(raidStrength("crackdown", 60, 1, 10, false)).toBeGreaterThan(base);
+    expect(raidStrength("hunted", 60, 1.5, 10, false)).toBeGreaterThan(base);
+    expect(raidStrength("hunted", 60, 1, 10, true)).toBeCloseTo(base * RULES.heat.escalationMultiplier, 1);
+    expect(raidStrength("hunted", 1, 0.6, 400, false)).toBeCloseTo(400 * RULES.heat.raidMinPerPoint, 2);
+  });
+
+  it("prices settling by raid strength", () => {
+    expect(settlePrice(10)).toBe(10 * RULES.heat.settle.perStrength);
+    expect(settlePrice(10.01)).toBe(Math.ceil(10.01 * RULES.heat.settle.perStrength));
+  });
+
+  it("names buildings in the hottest district first, never officials, never an HQ below Crackdown", () => {
+    const s = started("heat-targets");
+    const hq = Object.values(s.assets).find((a) => a.hq && a.holder === "g0")!;
+    const rows = { [hq.district]: 50, elsewhere: 10 };
+    for (let i = 0; i < 25; i++) {
+      const picks = warrantTargets(s.assets, rows, "g0", "hunted", 3, Rng.fromSeed(`t${i}`));
+      expect(picks.length).toBeGreaterThan(0);
+      for (const a of picks) {
+        expect(a.district).toBe(hq.district);
+        expect(a.kind).toBe("building");
+        expect(a.hq).toBe(false);
+        expect(a.holder).toBe("g0");
+      }
+      expect(new Set(picks.map((a) => a.id)).size).toBe(picks.length);
+    }
+    const all = new Set<string>();
+    for (let i = 0; i < 60; i++)
+      for (const a of warrantTargets(s.assets, rows, "g0", "crackdown", 8, Rng.fromSeed(`c${i}`))) all.add(a.id);
+    expect(all.has(hq.id)).toBe(true);
+  });
+
+  it("skips assets already under a warrant, and returns nothing for a gang with no heat", () => {
+    const s = started("heat-taken");
+    const a = mine(s);
+    const rows = { [a.district]: 40 };
+    const first = warrantTargets(s.assets, rows, "g0", "hunted", 1, Rng.fromSeed("x"));
+    const again = warrantTargets(s.assets, rows, "g0", "hunted", 1, Rng.fromSeed("x"), new Set(first.map((f) => f.id)));
+    expect(again.every((b) => b.id !== first[0]!.id)).toBe(true);
+    expect(warrantTargets(s.assets, {}, "g0", "crackdown", 3, Rng.fromSeed("x"))).toEqual([]);
+  });
+});
+
+describe("issuing warrants", () => {
+  it("names a building in a Crackdown gang's hottest district and fixes the strength", () => {
+    const s0 = started("heat-issue");
+    const hq = Object.values(s0.assets).find((a) => a.hq && a.holder === "g0")!;
+    const s = withHeat(s0, { [hq.district]: 90 });
+    const after = endDay(s, idle);
+    expect(after.shpd.tiers.g0).toBe("crackdown");
+    const mineW = after.shpd.warrants.filter((w) => w.gang === "g0");
+    expect(mineW).toHaveLength(1);
+    const w = mineW[0]!;
+    const a = after.assets[w.asset]!;
+    expect(a.district).toBe(hq.district);
+    expect(a.kind).toBe("building");
+    expect(a.holder).toBe("g0");
+    expect(w.issuedDay).toBe(s.day);
+    const total = heatTotal(after.heat.g0);
+    expect(w.strength).toBeCloseTo(
+      raidStrength("crackdown", total, policingOf(after.world.districts[a.district]!, precinctHolders(after.assets)[a.district] ?? []), a.points, false),
+      2,
+    );
+    expect(after.log.some((l) => l.text.includes("warrant") && l.gang === "g0")).toBe(true);
+    expect(w.id).toBe("w1");
+    expect(after.shpd.nextWarrant).toBe(2);
+  });
+
+  it("issues none to a Quiet or Watched gang, and some, not always, to a Hunted one", () => {
+    const issued = (heat: number, seed: string) => {
+      const s0 = started(seed);
+      const hq = Object.values(s0.assets).find((a) => a.hq && a.holder === "g0")!;
+      return endDay(withHeat(s0, { [hq.district]: heat }), idle).shpd.warrants.filter((w) => w.gang === "g0").length;
+    };
+    for (const seed of ["i1", "i2", "i3"]) {
+      expect(issued(10, seed)).toBe(0);
+      expect(issued(35, seed)).toBe(0);
+    }
+    const hunted = ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h9", "h10", "h11", "h12"].map((seed) => issued(70, seed));
+    expect(hunted.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+    expect(hunted.reduce((a, b) => a + b, 0)).toBeLessThan(hunted.length);
+  });
+
+  it("gives a warrant only to living gangs, and keeps ids unique across days", () => {
+    let s = withHeat(started("heat-ids"), { d00: 0 });
+    const seen = new Set<string>();
+    for (let i = 0; i < 25; i++) {
+      s = endDay(s);
+      for (const w of s.shpd.warrants) {
+        expect(seen.has(w.id)).toBe(false);
+        seen.add(w.id);
+        expect(s.gangs[w.gang]!.alive).toBe(true);
+        expect(s.assets[w.asset]!.kind).toBe("building");
+        expect(s.assets[w.asset]!.holder).toBe(w.gang);
+      }
+      if (s.status.kind === "over") break;
+    }
+    expect(seen.size).toBeGreaterThan(0);
+  });
+});
+
+describe("raids", () => {
+  it("seizes an asset a raid beats: it goes to the street, half the garrison is jailed, a fine is paid", () => {
+    const { s, a } = raided("raid-win", 1e6, 10);
+    const after = endDay(s, idle);
+    expect(after.assets[a.id]!.holder).toBeNull();
+    expect(after.assets[a.id]!.garrison).toBe(0);
+    const text = after.log.map((l) => l.text).join("\n");
+    expect(text).toContain(`The SHPD raided ${a.name}`);
+    expect(text).toContain("5 jailed");
+    expect(text).toContain(`fined ¥$${a.points * RULES.heat.finePerPoint}`);
+    // relief: 30 - 20, then a quiet day's cooling
+    expect(after.heat.g0![a.district]).toBeCloseTo(cooled(30 - RULES.heat.raidRelief, true), 2);
+    expect(after.shpd.warrants.filter((w) => w.id === "w1")).toEqual([]);
+  });
+
+  it("confiscates the bots on a seized asset", () => {
+    const { s, a } = raided("raid-bots", 1e6, 10);
+    const bots = { b1: { id: "b1", owner: "g0", model: "sentry", modules: [], asset: a.id } };
+    const after = endDay({ ...s, warbots: bots, nextWarBot: 2 }, idle);
+    expect(after.warbots.b1).toBeUndefined();
+  });
+
+  it("is beaten back by a strong garrison: casualties, more heat, and an escalation", () => {
+    const { s, a } = raided("raid-hold", 0.1, 50);
+    const after = endDay(s, idle);
+    expect(after.assets[a.id]!.holder).toBe("g0");
+    expect(after.assets[a.id]!.garrison).toBeLessThan(50);
+    expect(after.assets[a.id]!.garrison).toBe(50 - casualties(RULES.defenderLossFloor, 50));
+    const m = mult(s, a.district, "g0");
+    expect(after.heat.g0![a.district]).toBeCloseTo(cooled(30, false) + heatGain(RULES.heat.gain.copFight, m), 2);
+    expect(after.shpd.escalation.g0).toEqual({ until: s.day + RULES.heat.escalationDays - 1 });
+    expect(after.log.some((l) => l.text.includes("beat back the SHPD"))).toBe(true);
+  });
+
+  it("lapses quietly if the gang no longer holds the asset", () => {
+    const { s, a } = raided("raid-lapse", 1e6, 10);
+    const gone: GameState = { ...s, assets: { ...s.assets, [a.id]: { ...s.assets[a.id]!, holder: "g1" } } };
+    const after = endDay(gone, idle);
+    expect(after.assets[a.id]!.holder).toBe("g1");
+    expect(after.log.some((l) => l.text.includes("SHPD raided"))).toBe(false);
+    expect(after.shpd.warrants.some((w) => w.id === "w1")).toBe(false);
+  });
+
+  it("takes defence into account: reinforcing before the raid can turn it away", () => {
+    const { s, a } = raided("raid-reinforce", 0, 10);
+    const D = defenceOf(s.assets[a.id]!);
+    const strong: GameState = { ...s, shpd: { ...s.shpd, warrants: [{ ...s.shpd.warrants[0]!, strength: D + 5 }] } };
+    expect(endDay(strong, idle).assets[a.id]!.holder).toBeNull();
+    const held = endDay(queue(strong, { kind: "reinforce", asset: a.id, members: 20 }), idle);
+    expect(held.assets[a.id]!.holder).toBe("g0");
+  });
+
+  it("lets a gang walk away first: no fine, no arrests", () => {
+    const { s, a } = raided("raid-walk", 1e6, 10);
+    const after = endDay(queue(s, { kind: "withdraw", asset: a.id }), idle);
+    expect(after.assets[a.id]!.holder).toBeNull();
+    expect(after.log.some((l) => l.text.includes("SHPD raided"))).toBe(false);
+    expect(after.log.some((l) => l.text.includes("pulled out"))).toBe(true);
+  });
+
+  it("raids an HQ at double defence", () => {
+    const s0 = started("raid-hq");
+    const hq = Object.values(s0.assets).find((a) => a.hq && a.holder === "g0")!;
+    const D = defenceOf(hq);
+    const w = { id: "w1", gang: "g0", asset: hq.id, strength: D / 2 + 1, issuedDay: 0 };
+    const s = { ...s0, shpd: { ...s0.shpd, warrants: [w] } };
+    expect(D).toBeCloseTo((hq.garrison + RULES.defenceBase * hq.points) * RULES.hqDefenceMultiplier, 2);
+    // a raid that would beat the base defence alone fails against the doubled HQ
+    expect(endDay(s, idle).assets[hq.id]!.holder).toBe("g0");
+  });
+});
+
+describe("settling a warrant", () => {
+  it("pays the SHPD, drops the warrant, cools the district a little and leaves the asset alone", () => {
+    const { s, a } = raided("settle-ok", 1e6, 10);
+    const price = settlePrice(1e6);
+    const poor: GameState = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits: price + 50_000 } } };
+    const q = queue(poor, { kind: "settle", warrant: "w1", credits: price });
+    expect(q.gangs.g0!.credits).toBe(50_000); // reserved now
+    const after = endDay(q, idle);
+    expect(after.assets[a.id]!.holder).toBe("g0");
+    expect(after.log.some((l) => l.text.includes("settled the SHPD warrant"))).toBe(true);
+    expect(after.heat.g0![a.district]).toBeCloseTo(cooled(30 - RULES.heat.settle.relief, true), 2);
+    expect(after.shpd.warrants.some((w) => w.id === "w1")).toBe(false);
+  });
+
+  it("refunds on cancel", () => {
+    const { s } = raided("settle-cancel", 20);
+    const price = settlePrice(20);
+    const q = queue(s, { kind: "settle", warrant: "w1", credits: price });
+    expect(q.gangs.g0!.credits).toBe(s.gangs.g0!.credits - price);
+    expect(step(q, { type: "cancel", index: 0 }).gangs.g0!.credits).toBe(s.gangs.g0!.credits);
+  });
+
+  it("refuses wrong, foreign, duplicate or unaffordable settlements", () => {
+    const { s } = raided("settle-bad", 20);
+    const price = settlePrice(20);
+    const bad = (a: QueuedAction, st = s) => validate(st, { type: "queue", action: a });
+    expect(bad({ kind: "settle", warrant: "nope", credits: price })).toBe("No such warrant");
+    expect(bad({ kind: "settle", warrant: "w1", credits: price + 1 })).toContain("Settling costs");
+    const other: GameState = {
+      ...s,
+      shpd: { ...s.shpd, warrants: [{ ...s.shpd.warrants[0]!, gang: "g1" }] },
+    };
+    expect(bad({ kind: "settle", warrant: "w1", credits: price }, other)).toBe("No such warrant");
+    const broke: GameState = { ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits: price - 1 } } };
+    expect(bad({ kind: "settle", warrant: "w1", credits: price }, broke)).toBe("Not enough ¥$");
+    const q = queue(s, { kind: "settle", warrant: "w1", credits: price });
+    expect(bad({ kind: "settle", warrant: "w1", credits: price }, q)).toBe("Already queued");
+  });
+});
+
+describe("escalation", () => {
+  it("expires after its days and is cleared for a finished gang", () => {
+    const s0 = started("esc");
+    const s = { ...s0, shpd: { ...s0.shpd, escalation: { g0: { until: s0.day - 1 }, g1: { until: s0.day + 5 } } } };
+    const after = endDay(s, idle);
+    expect(after.shpd.escalation.g0).toBeUndefined();
+    expect(after.shpd.escalation.g1).toEqual({ until: s0.day + 5 });
+  });
+
+  it("makes the next warrants stronger while it lasts", () => {
+    const s0 = started("esc-str");
+    const hq = Object.values(s0.assets).find((a) => a.hq && a.holder === "g0")!;
+    const base = withHeat(s0, { [hq.district]: 90 });
+    const strong = { ...base, shpd: { ...base.shpd, escalation: { g0: { until: s0.day + 2 } } } };
+    const w0 = endDay(base, idle).shpd.warrants.find((w) => w.gang === "g0")!;
+    const w1 = endDay(strong, idle).shpd.warrants.find((w) => w.gang === "g0")!;
+    expect(w1.asset).toBe(w0.asset);
+    expect(w1.strength).toBeGreaterThan(w0.strength);
+  });
+});
+
+describe("the AI answers warrants", () => {
+  const plan = (s: GameState, gang = "g1") => planGang(s, s.gangs[gang]!, makeContext(s), Rng.fromSeed("ai-shpd"));
+  const warranted = (seed: string, tweak: (s: GameState, a: ReturnType<typeof mine>) => GameState) => {
+    const s0 = started(seed);
+    const a = mine(s0, "g1");
+    const w = { id: "w1", gang: "g1", asset: a.id, strength: 0, issuedDay: 0 };
+    const s: GameState = { ...s0, shpd: { ...s0.shpd, warrants: [w], nextWarrant: 2 } };
+    const D = defenceOf(a);
+    const base = tweak({ ...s, shpd: { ...s.shpd, warrants: [{ ...w, strength: D * 1.3 }] } }, a);
+    return { s: base, a };
+  };
+
+  it("holds an asset it can reinforce cheaply", () => {
+    const { s, a } = warranted("ai-hold", (st) => ({ ...st, gangs: { ...st.gangs, g1: { ...st.gangs.g1!, free: 400 } } }));
+    const out = plan(s);
+    const r = out.find((x) => x.kind === "reinforce" && x.asset === a.id);
+    expect(r).toBeDefined();
+    const add = (r as { members: number }).members;
+    const need = defenceOf({ ...s.assets[a.id]!, garrison: s.assets[a.id]!.garrison + add });
+    expect(need).toBeGreaterThan(s.shpd.warrants[0]!.strength);
+  });
+
+  it("settles when it cannot reinforce but is rich", () => {
+    const { s, a } = warranted("ai-settle", (st) => ({
+      ...st,
+      gangs: { ...st.gangs, g1: { ...st.gangs.g1!, free: 0, credits: 1e6 } },
+    }));
+    const out = plan(s);
+    expect(out).toContainEqual({ kind: "settle", warrant: "w1", credits: settlePrice(s.shpd.warrants[0]!.strength) });
+    expect(out.some((x) => x.kind === "withdraw" && x.asset === a.id)).toBe(false);
+  });
+
+  it("walks away from a doomed, cheap asset when it has neither members nor money", () => {
+    const { s, a } = warranted("ai-walk", (st) => ({
+      ...st,
+      gangs: { ...st.gangs, g1: { ...st.gangs.g1!, free: 0, credits: 0 } },
+    }));
+    expect(plan(s).some((x) => x.kind === "withdraw" && x.asset === a.id)).toBe(true);
+  });
+
+  it("does not trim the garrison of an asset under warrant", () => {
+    const { s, a } = warranted("ai-trim", (st, asset) => ({
+      ...st,
+      assets: { ...st.assets, [asset.id]: { ...asset, garrison: 400 } },
+      gangs: { ...st.gangs, g1: { ...st.gangs.g1!, free: 0 } },
+    }));
+    const out = plan(s);
+    expect(out.some((x) => x.kind === "reduce" && x.asset === a.id)).toBe(false);
+  });
+
+  it("ignores a warrant its asset already beats", () => {
+    const { s, a } = warranted("ai-ignore", (st) => ({
+      ...st,
+      shpd: { ...st.shpd, warrants: [{ ...st.shpd.warrants[0]!, strength: 0.01 }] },
+    }));
+    const out = plan(s);
+    expect(out.some((x) => x.kind === "settle")).toBe(false);
+    expect(out.some((x) => x.kind === "withdraw" && x.asset === a.id)).toBe(false);
+  });
+});
+
+describe("raids in whole games", () => {
+  it("replays identically and keeps every warrant pointing at a held building", () => {
+    const play = () => {
+      let s = started("raid-replay");
+      const seen: GameState["shpd"]["warrants"] = [];
+      for (let i = 0; i < 40 && s.status.kind === "playing"; i++) {
+        s = endDay(s);
+        for (const w of s.shpd.warrants) {
+          expect(s.assets[w.asset]!.holder).toBe(w.gang);
+          expect(s.assets[w.asset]!.kind).toBe("building");
+          expect(w.strength).toBeGreaterThan(0);
+          seen.push(w);
+        }
+      }
+      return { s, seen };
+    };
+    const a = play();
+    const b = play();
+    expect(b.s).toEqual(a.s);
+    expect(JSON.parse(JSON.stringify(a.s.shpd))).toEqual(a.s.shpd);
+    expect(a.seen.length).toBeGreaterThan(0);
   });
 });

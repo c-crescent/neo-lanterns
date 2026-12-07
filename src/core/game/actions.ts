@@ -23,6 +23,7 @@ import {
   threatenCost,
   truceBetween,
 } from "./rules";
+import { settlePrice } from "./shpd";
 
 /** What the player can do. Everything else (AI gangs, resolution) happens inside `end-turn`. */
 export type Action =
@@ -89,6 +90,14 @@ export function validate(s: GameState, act: Action): string | null {
     return s.queue.some((x) => (x.kind === "return" || x.kind === "forfeit") && x.loan === q.loan)
       ? "Already decided"
       : null;
+  }
+  if (q.kind === "settle") {
+    const w = s.shpd.warrants.find((x) => x.id === q.warrant);
+    if (!w || w.gang !== me.id) return "No such warrant";
+    if (s.queue.some((x) => x.kind === "settle" && x.warrant === q.warrant)) return "Already queued";
+    const price = settlePrice(w.strength);
+    if (q.credits !== price) return `Settling costs ¥$${price}`;
+    return q.credits <= me.credits ? null : "Not enough ¥$";
   }
   if (q.kind === "deploy") return validateDeploy(s, me.id, q);
   if (q.kind === "license") {

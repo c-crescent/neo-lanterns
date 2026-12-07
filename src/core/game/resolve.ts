@@ -4,7 +4,21 @@ import type { AssetId, GameState, GangId, Loan, Merc, MercId, QueuedAction, Truc
 import { planGang } from "./ai";
 import { RULES } from "./constants";
 import { personName } from "./names";
-import { heatGain, heatMultiplier, heatTier, heatTotal, mercQuiet, precinctHolders, settleHeat, tierRank } from "./shpd";
+import {
+  coolDistrict,
+  heatGain,
+  heatMultiplier,
+  heatTier,
+  heatTotal,
+  mercQuiet,
+  policingOf,
+  precinctHolders,
+  raidStrength,
+  settleHeat,
+  tierRank,
+  warrantCount,
+  warrantTargets,
+} from "./shpd";
 import { upgradeDef } from "./upgrades";
 import {
   activeTruce,
@@ -83,6 +97,7 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
   const mercRng = rng.fork("mercs");
   const diplomacyRng = rng.fork("diplomacy");
   const botRng = rng.fork("bots");
+  const shpdRng = rng.fork("shpd");
   const ctx = makeContext(s); // start-of-day distances and officials: the cost shown when queuing is the cost paid
   const say = (text: string, gang?: GangId) => s.log.push({ day: s.day, text, ...(gang ? { gang } : {}) });
   const name = (g: GangId) => s.gangs[g]!.name;
@@ -248,7 +263,15 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
           say(`${name(g)} pulled out of ${asset.name} in ${districtOf(asset.id)}.`, g);
         }
       } else if (a.kind === "hire") s.gangs[g]!.pendingHire += a.members;
-      else if (a.kind === "license") {
+      else if (a.kind === "settle") {
+        // the money is gone either way; a warrant that no longer exists gives it back
+        const w = s.shpd.warrants.find((x) => x.id === a.warrant && x.gang === g);
+        if (w) {
+          s.shpd.warrants = s.shpd.warrants.filter((x) => x !== w);
+          coolDistrict(s.heat, g, s.assets[w.asset]!.district, RULES.heat.settle.relief);
+          say(`${name(g)} settled the SHPD warrant for ${s.assets[w.asset]!.name} in ${districtOf(w.asset)}.`, g);
+        } else s.gangs[g]!.credits += a.credits;
+      } else if (a.kind === "license") {
         const def = upgradeDef(a.upgrade);
         if (def && licenceBlock(s.gangs[g]!, def) === null) {
           s.gangs[g]!.licenses[def.id] = s.day + RULES.licenceFeeInterval;
@@ -281,6 +304,41 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
           bot.asset = to.id;
       } else if (a.kind === "build-bot") deliveries.push({ gang: g, model: a.model, asset: a.asset, credits: a.credits });
     }
+
+  // ---- 2b. the SHPD carries out the warrants it announced yesterday, against whatever defence stands now
+  for (const w of s.shpd.warrants) {
+    const asset = s.assets[w.asset];
+    const gang = s.gangs[w.gang];
+    if (!asset || !gang?.alive || asset.holder !== w.gang || asset.kind !== "building") continue; // it lapsed
+    const bots = botsOn(s.warbots, asset.id);
+    const D = defenceOf(asset, botsPower(bots, gang), ctx.mods[w.gang]?.defence ?? 0);
+    const where = `${asset.name} in ${districtOf(asset.id)}`;
+    if (w.strength > D) {
+      const jailed = Math.min(asset.garrison, ceilSafe(RULES.heat.arrestRate * asset.garrison));
+      gang.free += asset.garrison - jailed;
+      scrapBotsOn(asset.id);
+      const fine = Math.min(gang.credits, asset.points * RULES.heat.finePerPoint);
+      gang.credits = round2(gang.credits - fine);
+      asset.holder = null;
+      asset.garrison = 0;
+      coolDistrict(s.heat, w.gang, asset.district, RULES.heat.raidRelief);
+      say(
+        `The SHPD raided ${where}: ${name(w.gang)} lost it, ${jailed} jailed, fined ¥$${fine}.`,
+        w.gang,
+      );
+    } else {
+      const r = w.strength / (w.strength + D);
+      const rate =
+        Math.max(RULES.defenderLossFloor, RULES.defenderLossCeil * r) * (1 - (ctx.mods[w.gang]?.casualty ?? 0));
+      asset.garrison -= casualties(rate, asset.garrison);
+      rollLosses(bots, rate);
+      loud.add(w.gang);
+      warm(w.gang, asset.district, RULES.heat.gain.copFight);
+      s.shpd.escalation[w.gang] = { until: s.day + RULES.heat.escalationDays - 1 };
+      say(`${name(w.gang)} beat back the SHPD raid on ${where}. The police will be back harder.`, w.gang);
+    }
+  }
+  s.shpd.warrants = [];
 
   // ---- 3. street takeovers: the strongest committed gang gets the asset
   const byAsset = (kinds: string[]) => {
@@ -888,6 +946,30 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
     s.shpd.tiers[g] = now;
     if (now !== was && tierRank(now) > tierRank(was))
       say(`The SHPD is on ${name(g)}: ${now} (heat ${heatTotal(s.heat[g])}).`, g);
+  }
+  for (const g of gangIds(s.gangs)) {
+    const esc = s.shpd.escalation[g];
+    if (esc && (esc.until < s.day || !s.gangs[g]!.alive)) delete s.shpd.escalation[g];
+  }
+
+  // ---- 7c. warrants: gangs at Hunted or above are named buildings in their hottest districts; the raid comes tomorrow
+  const holders = precinctHolders(s.assets);
+  const named = new Set<AssetId>();
+  for (const g of gangIds(s.gangs)) {
+    if (!s.gangs[g]!.alive) continue;
+    const tier = s.shpd.tiers[g] ?? "quiet";
+    const gRng = shpdRng.fork(g);
+    const count = warrantCount(tier, gRng.next());
+    if (count === 0) continue;
+    const total = heatTotal(s.heat[g]);
+    const escalated = (s.shpd.escalation[g]?.until ?? -1) >= s.day;
+    for (const asset of warrantTargets(s.assets, s.heat[g], g, tier, count, gRng, named)) {
+      named.add(asset.id);
+      const policing = policingOf(s.world.districts[asset.district]!, holders[asset.district] ?? []);
+      const strength = raidStrength(tier, total, policing, asset.points, escalated);
+      s.shpd.warrants.push({ id: `w${s.shpd.nextWarrant++}`, gang: g, asset: asset.id, strength, issuedDay: s.day });
+      say(`The SHPD has a warrant for ${asset.name} in ${districtOf(asset.id)} (${name(g)}): raid strength ${strength}.`, g);
+    }
   }
 
   // ---- 8. win and loss

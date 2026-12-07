@@ -9,6 +9,8 @@ import {
   nextTier,
   policingOf,
   precinctHolders,
+  settlePrice,
+  tierRank,
   tierThreshold,
   assetIds,
   ceoLoanFor,
@@ -222,6 +224,10 @@ function describe(s: GameState, q: QueuedAction): string {
   if (q.kind === "refit-bot")
     return `Fit ${upgradeDef(q.module)?.name ?? q.module} to bot ${q.bot} (¥$${n0(q.credits)})`;
   if (q.kind === "move-bot") return `Move bot ${q.bot} to ${s.assets[q.to]!.name}`;
+  if (q.kind === "settle") {
+    const w = s.shpd.warrants.find((x) => x.id === q.warrant);
+    return `Settle the SHPD warrant for ${w ? s.assets[w.asset]!.name : "an asset"} (¥$${n0(q.credits)})`;
+  }
   const a = s.assets[q.asset]!;
   const where = `${a.name}, ${s.world.districts[a.district]!.name}`;
   switch (q.kind) {
@@ -293,7 +299,18 @@ function heatTip(game: GameState, gang: string): string {
 }
 
 /** The police, set apart from the gangs: your heat in the selected district and overall. */
-function ShpdCard({ game, me, selected }: { game: GameState; me: string; selected: string | null }) {
+function ShpdCard({
+  game,
+  me,
+  selected,
+  dispatch,
+}: {
+  game: GameState;
+  me: string;
+  selected: string | null;
+  dispatch: Dispatch;
+}) {
+  const warrants = game.shpd.warrants.filter((w) => w.gang === me);
   const total = heatTotal(game.heat[me]);
   const tier = game.shpd.tiers[me] ?? "quiet";
   const next = nextTier(total, tier);
@@ -334,8 +351,30 @@ function ShpdCard({ game, me, selected }: { game: GameState; me: string; selecte
         </span>
       </div>
       <small className="shpd-sub">
-        {next ? `${next.need} more for ${TIER_NAME[next.tier]}. ` : ""}Warrants and raids are not active yet.
+        {next ? `${next.need} more for ${TIER_NAME[next.tier]}. ` : ""}
+        {tierRank(tier) >= tierRank("hunted") ? "The SHPD is issuing warrants." : "Warrants start at Hunted."}
       </small>
+      {warrants.map((w) => {
+        const a = game.assets[w.asset]!;
+        const guard = defenceOf(a, botsPower(botsOn(game.warbots, a.id), game.gangs[me]!), makeContext(game).mods[me]?.defence ?? 0);
+        const settle: QueuedAction = { kind: "settle", warrant: w.id, credits: settlePrice(w.strength) };
+        const settling = game.queue.some((q) => q.kind === "settle" && q.warrant === w.id);
+        const why = settling ? "Settling" : validate(game, { type: "queue", action: settle });
+        return (
+          <div key={w.id} className={`warrant ${w.strength > guard ? "wins" : "fails"}`}>
+            <span>
+              🚨 {a.name}, {game.world.districts[a.district]!.name}: raid {n1(w.strength)} vs {n1(guard)}
+            </span>
+            <button
+              disabled={why !== null}
+              title={why ?? "Pay the SHPD to drop this raid."}
+              onClick={() => dispatch({ type: "queue", action: settle })}
+            >
+              Settle ¥${n0(settle.credits)}
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -395,7 +434,10 @@ export function HeaderStats({ game }: { game: GameState }) {
       </div>
       <div title={heatTip(game, me.id)}>
         <dt>Heat</dt>
-        <dd className={`tier-${game.shpd.tiers[me.id] ?? "quiet"}`}>{heatTotal(game.heat[me.id])}</dd>
+        <dd className={`tier-${game.shpd.tiers[me.id] ?? "quiet"}`}>
+          {game.shpd.warrants.some((w) => w.gang === me.id) ? "🚨 " : ""}
+          {heatTotal(game.heat[me.id])}
+        </dd>
       </div>
       <div title={tip}>
         <dt>Net / day</dt>
@@ -456,7 +498,7 @@ export function StatusPanel({
               </Fragment>
             ))}
         </dl>
-        <ShpdCard game={game} me={me.id} selected={selected} />
+        <ShpdCard game={game} me={me.id} selected={selected} dispatch={dispatch} />
         <div className="row">
           <button
             title="Rivals think less of you each time you target their assets."
@@ -942,6 +984,19 @@ function AssetRow({
       });
     else actions.push({ key: "withdraw", label: "Walk away", run: () => queue({ kind: "withdraw", asset: asset.id }) });
   }
+  const warrant = game.shpd.warrants.find((w) => w.asset === asset.id);
+  const settling = warrant !== undefined && game.queue.some((q) => q.kind === "settle" && q.warrant === warrant.id);
+  if (mine && warrant && !settling) {
+    const settle: QueuedAction = { kind: "settle", warrant: warrant.id, credits: settlePrice(warrant.strength) };
+    const why = validate(game, { type: "queue", action: settle });
+    actions.push({
+      key: "settle",
+      label: `Settle warrant (¥$${n0(settle.credits)})`,
+      title: why ?? "Pay the SHPD to drop the raid. The district cools a little.",
+      disabled: why !== null,
+      run: () => queue(settle),
+    });
+  }
   if (mine)
     for (const def of UPGRADES.filter((u) => u.model && me.licenses[u.id] !== undefined)) {
       const build: QueuedAction = { kind: "build-bot", model: def.id, asset: asset.id, credits: def.model!.cost };
@@ -995,6 +1050,12 @@ function AssetRow({
           </>
         )}
       </div>
+      {warrant && (
+        <div className={`warrant ${warrant.strength > guard ? "wins" : "fails"}`} title={`The ${SHPD_SHORT} raids tomorrow, after garrison orders.`}>
+          🚨 {SHPD_SHORT} warrant: raid strength {n1(warrant.strength)} vs {mine ? "your" : "its"} defence {n1(guard)}
+          {settling ? " · settling" : warrant.strength > guard ? " · it would fall" : " · it would hold"}
+        </div>
+      )}
       {!queued && actions.length > 0 && (
         <div className="row">
           {current.input === "members" && membersInput(current.inputLabel ?? "Crew to send", current.title)}

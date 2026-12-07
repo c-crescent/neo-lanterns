@@ -899,3 +899,26 @@ select {
   font-size: 17px;
   stroke-width: 3px;
 }
+
+.warrant {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-left: 3px solid;
+  font-size: 0.9em;
+}
+.warrant.wins {
+  border-color: #ff2a4a;
+  background: rgba(255, 42, 74, 0.1);
+}
+.warrant.fails {
+  border-color: #8fd3ff;
+  background: rgba(79, 168, 255, 0.1);
+}
+.city-map .lbl.warrant-mark {
+  font-size: 20px;
+  stroke: none;
+}

@@ -70,6 +70,8 @@ export interface CityMapProps {
   owners?: Record<string, Owner | undefined>;
   /** District id -> the player's heat there. When given, the map shows a heat overlay. */
   heat?: Record<string, number>;
+  /** District id -> number of SHPD warrants against buildings there (any gang's; they are public). */
+  warrants?: Record<string, number>;
   selected: string | null;
   onSelect: (id: string) => void;
 }
@@ -99,7 +101,7 @@ const SharedDefs = memo(function SharedDefs() {
   );
 });
 
-export function CityMap({ world, owners, heat, selected, onSelect }: CityMapProps) {
+export function CityMap({ world, owners, heat, warrants, selected, onSelect }: CityMapProps) {
   const geos = useMemo(() => geometry(world.districts), [world.districts]);
 
   return (
@@ -133,6 +135,7 @@ export function CityMap({ world, owners, heat, selected, onSelect }: CityMapProp
           selected={selected === d.id}
           owner={owners?.[d.id]}
           heat={heat ? (heat[d.id] ?? 0) : null}
+          warrants={warrants?.[d.id] ?? 0}
           corners={d.cell}
           onSelect={onSelect}
         />
@@ -150,11 +153,13 @@ interface CellProps {
   owner: Owner | undefined;
   /** The player's heat here, or null when the overlay is off. */
   heat: number | null;
+  /** SHPD warrants against buildings in this district. */
+  warrants: number;
   corners: readonly (readonly [number, number])[];
   onSelect: (id: string) => void;
 }
 
-const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, heat, corners, onSelect }: CellProps) {
+const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, heat, warrants, corners, onSelect }: CellProps) {
   const h = SEAL / 2;
   const c = 6; // seal corner chamfer
   const label = TRAIT_LABEL[d.traits[0]!.trait];
@@ -253,6 +258,11 @@ const Cell = memo(function Cell({ d, points, cx, cy, selected, owner, heat, corn
       <text className="lbl sub" x={f1(cx)} y={f1(cy + 52)}>
         {label.zh}
       </text>
+      {warrants > 0 && (
+        <text className="lbl warrant-mark" x={f1(cx + 34)} y={f1(cy - 20)} pointerEvents="none">
+          🚨{warrants > 1 ? warrants : ""}
+        </text>
+      )}
       {heat !== null && heat > 0 && (
         <text className="lbl heat" x={f1(cx)} y={f1(cy - 26)} style={{ fill: heatColour(heat) }}>
           ◈ {heat}
