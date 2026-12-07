@@ -10,6 +10,15 @@ declare const process: { argv: string[]; env: Record<string, string | undefined>
 
 // NL_RULES='{"aiUpgradeFrom":9999}' patches RULES for a sweep (the game reads them live).
 if (process.env.NL_RULES) Object.assign(RULES, JSON.parse(process.env.NL_RULES));
+// NL_HEAT='{"gain":{"attack":3},"lockdown":{"enabled":false}}' merges into RULES.heat, one nested level at a time (the sweep never touches src/core).
+if (process.env.NL_HEAT) {
+  const merge = (to: Record<string, unknown>, from: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(from))
+      if (v && typeof v === "object" && !Array.isArray(v) && to[k] && typeof to[k] === "object") merge(to[k] as Record<string, unknown>, v as Record<string, unknown>);
+      else to[k] = v;
+  };
+  merge(RULES.heat as unknown as Record<string, unknown>, JSON.parse(process.env.NL_HEAT));
+}
 // NL_UPG='{"price":0.5,"fee":0.5,"bot":1,"mod":1}' scales the catalog's licence prices, fees, bot build costs and module costs.
 if (process.env.NL_UPG) {
   const k = { price: 1, fee: 1, bot: 1, mod: 1, ...JSON.parse(process.env.NL_UPG) } as Record<string, number>;
