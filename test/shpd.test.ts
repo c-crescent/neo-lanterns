@@ -7,6 +7,9 @@ import {
   TRAIT_INCOME,
   TRAIT_POLICING,
   Rng,
+  payoffMax,
+  payoffPrice,
+  payoffRoom,
   casualties,
   cooled,
   defenceOf,
@@ -631,5 +634,211 @@ describe("raids in whole games", () => {
     expect(b.s).toEqual(a.s);
     expect(JSON.parse(JSON.stringify(a.s.shpd))).toEqual(a.s.shpd);
     expect(a.seen.length).toBeGreaterThan(0);
+  });
+});
+
+// ---- phase 3: payoff and the AI's heat budget
+
+type Payoff = Extract<QueuedAction, { kind: "payoff" }>;
+const dist = (s: GameState, i: number) => Object.keys(s.world.districts).sort()[i]!;
+const hotState = (seed: string, rows: Record<number, number>, credits = 1e6) => {
+  const s0 = started(seed);
+  const heat: Record<string, number> = {};
+  for (const [i, h] of Object.entries(rows)) heat[dist(s0, +i)] = h;
+  const s: GameState = { ...s0, heat: { ...s0.heat, g0: heat }, gangs: { ...s0.gangs, g0: { ...s0.gangs.g0!, credits } } };
+  return { s, d: (i: number) => dist(s0, i) };
+};
+const bad = (st: GameState, a: QueuedAction) => validate(st, { type: "queue", action: a });
+const pay = (district: string, heat: number, at = 30): Payoff => ({ kind: "payoff", district, heat, credits: payoffPrice(at, heat) });
+
+describe("payoff price", () => {
+  it("costs more per point the hotter the district is", () => {
+    expect(payoffPrice(0, 10)).toBe(10 * RULES.heat.payoff.perPoint);
+    expect(payoffPrice(50, 10)).toBe(10 * RULES.heat.payoff.perPoint * 2);
+    expect(payoffPrice(30, 5)).toBeGreaterThan(payoffPrice(10, 5));
+  });
+
+  it("rounds the most that can be bought up to a whole point, and tracks the daily cap", () => {
+    expect(payoffMax(4.2)).toBe(5);
+    expect(payoffMax(4)).toBe(4);
+    expect(payoffRoom([])).toBe(RULES.heat.payoff.dailyCap);
+    expect(payoffRoom([{ kind: "payoff", heat: 10 }, { kind: "hire" }])).toBe(RULES.heat.payoff.dailyCap - 10);
+    expect(payoffRoom([{ kind: "payoff", heat: 99 }])).toBe(0);
+  });
+});
+
+describe("paying off heat", () => {
+  it("reserves the price, takes the heat off at the end of the day, and cools the rest as usual", () => {
+    const { s, d } = hotState("pay-ok", { 0: 30 });
+    const p = pay(d(0), 10);
+    const q = queue(s, p);
+    expect(q.gangs.g0!.credits).toBe(1e6 - p.credits);
+    const after = endDay(q, idle);
+    expect(after.heat.g0![d(0)]).toBeCloseTo(cooled(20, true), 2); // 30 - 10 bought off, then a quiet day's cooling
+    expect(after.log.some((l) => l.text.includes("paid the SHPD off") && l.gang === "g0")).toBe(true);
+  });
+
+  it("refunds on cancel", () => {
+    const { s, d } = hotState("pay-cancel", { 0: 30 });
+    expect(step(queue(s, pay(d(0), 5)), { type: "cancel", index: 0 }).gangs.g0!.credits).toBe(1e6);
+  });
+
+  it("refunds the part that was not needed when the heat is already gone", () => {
+    // a raid's relief takes 20 off the district before the payoff is applied: 22 heat -> 2 left to remove
+    const { s, a } = raided("pay-refund", 1e6, 10);
+    const hot: GameState = { ...s, heat: { g0: { [a.district]: 22 } } };
+    const p = pay(a.district, 22, 22);
+    const withPay = endDay(queue(hot, p), idle);
+    const without = endDay(hot, idle);
+    expect(without.gangs.g0!.credits - withPay.gangs.g0!.credits).toBeCloseTo((p.credits * 2) / 22, 0);
+    expect(withPay.heat.g0![a.district] ?? 0).toBe(0);
+  });
+
+  it("refuses bad payoffs", () => {
+    const { s, d } = hotState("pay-bad", { 0: 30, 1: 30, 2: 30 });
+    expect(bad(s, pay("nowhere", 5))).toBe("No such district");
+    expect(bad(s, pay(d(9), 5))).toBe("No heat there");
+    expect(bad(s, pay(d(0), 0))).toBe("Buy off at least 1 heat");
+    expect(bad(s, { ...pay(d(0), 5), heat: 2.5 })).toBe("Buy off at least 1 heat");
+    expect(bad(s, pay(d(0), 31))).toBe("Only 30 heat there");
+    expect(bad(s, { ...pay(d(0), 5), credits: 1 })).toContain("That costs");
+    expect(bad({ ...s, gangs: { ...s.gangs, g0: { ...s.gangs.g0!, credits: 10 } } }, pay(d(0), 5))).toBe("Not enough ¥$");
+    expect(bad(queue(s, pay(d(0), 5)), pay(d(0), 5))).toBe("Already queued");
+  });
+
+  it("caps a gang's daily payoff across districts", () => {
+    const { s, d } = hotState("pay-cap", { 0: 40, 1: 40 });
+    const cap = RULES.heat.payoff.dailyCap;
+    const q = queue(s, pay(d(0), cap - 5, 40));
+    expect(bad(q, pay(d(1), 6, 40))).toBe("You can buy off 5 more heat today");
+    expect(bad(q, pay(d(1), 5, 40))).toBeNull();
+    expect(payoffRoom(queue(q, pay(d(1), 5, 40)).queue)).toBe(0);
+  });
+
+  it("does not stack with settling a warrant in the same district", () => {
+    const { s, a } = raided("pay-settle", 20);
+    const p = pay(a.district, 5);
+    const settle: QueuedAction = { kind: "settle", warrant: "w1", credits: settlePrice(20) };
+    expect(bad(queue(s, settle), p)).toBe("Settling a warrant there already cools it");
+    expect(bad(queue(s, p), settle)).toBe("You are already paying off that district");
+  });
+
+  it("lowers the tier a gang is in, which can head off warrants", () => {
+    const { s, d } = hotState("pay-tier", { 0: 60, 1: 30 }); // 90 total: Crackdown
+    const quiet = endDay(s, idle);
+    expect(quiet.shpd.tiers.g0).toBe("crackdown");
+    const paid = endDay(queue(s, pay(d(0), 25, 60)), idle);
+    expect(heatTotal(paid.heat.g0)).toBeLessThan(heatTotal(quiet.heat.g0));
+    expect(paid.shpd.tiers.g0).not.toBe("crackdown");
+  });
+});
+
+describe("the AI and its heat budget", () => {
+  const plan = (s: GameState, gang = "g1") => planGang(s, s.gangs[gang]!, makeContext(s), Rng.fromSeed("ai-heat"));
+  const loud = (out: QueuedAction[]) =>
+    out.filter((x) => x.kind === "attack" || x.kind === "coup" || x.kind === "threaten" || (x.kind === "deploy" && x.order !== "community"));
+  /** A gang that is neither striking nor weary on day 1, with the given aggression and heat rows. */
+  const ai = (seed: string, aggression: number, rows: Record<string, number>, patch: Partial<GameState["gangs"][string]> = {}) => {
+    const s0 = started(seed);
+    // the rivals are rich, so this gang is not the strongest and has no reason to strike
+    const gangs = Object.fromEntries(
+      Object.entries(s0.gangs).map(([id, g]) => [id, id === "g1" ? { ...g, aggression, free: 120, ...patch } : { ...g, credits: 1e7 }]),
+    );
+    return { ...s0, heat: { ...s0.heat, g1: rows }, gangs } as GameState;
+  };
+  const hqDistrict = (s: GameState) => Object.values(s.assets).find((a) => a.hq && a.holder === "g1")!.district;
+  const tolerance = (aggression: number) => RULES.heat.aiTolerance + RULES.heat.aiToleranceAggression * aggression;
+  const seeds = Array.from({ length: 16 }, (_, i) => `ai-${i}`);
+
+  it("makes loud orders when it is cool, and none when it is over its tolerance", () => {
+    let coolLoud = 0;
+    for (const seed of seeds) {
+      const cool = ai(seed, 0.6, {});
+      coolLoud += loud(plan(cool)).length;
+      const hot = ai(seed, 0.6, { [hqDistrict(cool)]: tolerance(0.6) + 5 });
+      expect(loud(plan(hot))).toEqual([]);
+    }
+    expect(coolLoud).toBeGreaterThan(0); // the gate is what stops them, not a quiet gang
+  });
+
+  it("still does street work and hiring while lying low", () => {
+    const cool = ai("ai-low", 0.6, {});
+    const hot = ai("ai-low", 0.6, { [hqDistrict(cool)]: tolerance(0.6) + 5 });
+    expect(plan(hot).some((x) => x.kind === "community" || x.kind === "hire")).toBe(true);
+  });
+
+  it("tolerates more the more aggressive it is", () => {
+    expect(tolerance(0.9)).toBeGreaterThan(tolerance(0.1));
+    // a heat that sends a cautious gang to ground does not stop a hothead
+    let hotheadLoud = 0;
+    for (const seed of seeds) {
+      const base = ai(seed, 0.9, {});
+      hotheadLoud += loud(plan(ai(seed, 0.9, { [hqDistrict(base)]: tolerance(0.1) + 5 }))).length;
+    }
+    expect(hotheadLoud).toBeGreaterThan(0);
+  });
+
+  it("pays the SHPD when well over its tolerance and able to spare the ¥$", () => {
+    for (const seed of seeds.slice(0, 6)) {
+      const base = ai(seed, 0.4, {}, { credits: 70_000 });
+      const rows = { [hqDistrict(base)]: 50, [dist(base, 2)]: 30 };
+      const s = { ...base, heat: { ...base.heat, g1: rows } };
+      const out = plan(s);
+      const pays = out.filter((x): x is Payoff => x.kind === "payoff");
+      expect(pays.length).toBeGreaterThan(0);
+      expect(pays.reduce((n, p) => n + p.heat, 0)).toBeLessThanOrEqual(RULES.heat.payoff.dailyCap);
+      for (const p of pays) {
+        expect(p.heat).toBeLessThanOrEqual(payoffMax(rows[p.district as keyof typeof rows]!));
+        expect(p.credits).toBe(payoffPrice(rows[p.district as keyof typeof rows]!, p.heat));
+      }
+      expect(new Set(pays.map((p) => p.district)).size).toBe(pays.length);
+      // the plan is legal for a player to queue, order by order
+      let st: GameState = { ...s, player: "g1", status: { kind: "playing" }, queue: [] };
+      for (const a of out) {
+        expect(validate(st, { type: "queue", action: a })).toBeNull();
+        st = step(st, { type: "queue", action: a });
+      }
+    }
+  });
+
+  it("never pays off a district whose warrant it is settling the same day", () => {
+    const base = ai("ai-both", 0.4, {}, { credits: 300_000, free: 0 });
+    const target = Object.values(base.assets).find((x) => x.holder === "g1" && x.kind === "building" && !x.hq)!;
+    const s: GameState = {
+      ...base,
+      heat: { ...base.heat, g1: { [target.district]: 80 } },
+      shpd: { ...base.shpd, warrants: [{ id: "w1", gang: "g1", asset: target.id, strength: 100, issuedDay: 0 }], nextWarrant: 2 },
+    };
+    const out = plan(s);
+    expect(out.some((x) => x.kind === "settle")).toBe(true);
+    expect(out.some((x) => x.kind === "payoff" && x.district === target.district)).toBe(false);
+    let st: GameState = { ...s, player: "g1", status: { kind: "playing" }, queue: [] };
+    for (const a of out) {
+      expect(validate(st, { type: "queue", action: a })).toBeNull();
+      st = step(st, { type: "queue", action: a });
+    }
+  });
+
+  it("does not pay when it cannot spare the money, or is only a little over", () => {
+    const base = ai("ai-poor", 0.4, {}, { credits: 0 });
+    const hot = { ...base, heat: { ...base.heat, g1: { [hqDistrict(base)]: 70 } } };
+    expect(plan(hot).some((x) => x.kind === "payoff")).toBe(false);
+    const rich = ai("ai-slight", 0.4, {}, { credits: 70_000 });
+    const slight = { ...rich, heat: { ...rich.heat, g1: { [hqDistrict(rich)]: tolerance(0.4) + 1 } } };
+    expect(plan(slight).some((x) => x.kind === "payoff")).toBe(false);
+  });
+});
+
+describe("heat in whole games with the AI's budget", () => {
+  it("replays identically and never passes the cap", () => {
+    const play = () => {
+      let s = started("heat-budget");
+      for (let i = 0; i < 50 && s.status.kind === "playing"; i++) {
+        s = endDay(s);
+        for (const g of Object.values(s.gangs)) if (g.alive) expect(heatTotal(s.heat[g.id])).toBeLessThanOrEqual(RULES.heat.max);
+      }
+      return s;
+    };
+    expect(play()).toEqual(play());
   });
 });

@@ -246,6 +246,7 @@ Estimated cost: about 200 games per configuration, 4 configurations, about 15 mo
 3. **Phase 2, warrants and raids:** SHPD warrants, raids, settle warrant, UI warning, AI answers warrants.
    - **Done.** `warrantCount`, `raidStrength`, `warrantTargets`, `settlePrice`, `coolDistrict` in `shpd.ts`; step 2b (raids) and 7c (warrants) and the `settle` action in `resolve.ts`/`actions.ts`; escalation with expiry; the AI's warrant answer; warrant banners on asset rows, a warrant list with Settle buttons in the SHPD card, a 🚨 in the header and on the map; tests (raids, counters, settling, issuing, AI, replay); integrity invariants. Balance is deliberately left to the end (the user's call).
 4. **Phase 3, payoff and AI heat budget:** player payoff, AI tolerance and lay-low logic.
+   - **Done (0.9.0 Alpha).** `payoff` action (`payoffPrice`, `payoffMax`, `payoffRoom`), validation (cap, one per district, no stacking with settle), end-of-day application with refund of unused heat, the AI's tolerance (lie low above it) and payoff, the Payoff control in the SHPD card, tests. `npm run integrity` found one real bug on the way (an AI gang settling a warrant and paying off the same district); fixed with a regression test.
 5. **Phase 4, soft effects and lockdown:** recruit harassment, lockdown flag.
 6. **Phase 5, balance** (after your sign-off), then the precinct mechanic if not already included.
 

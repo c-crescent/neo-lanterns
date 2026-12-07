@@ -157,6 +157,8 @@ export type QueuedAction =
   | { kind: "move-bot"; bot: WarBotId; to: AssetId }
   /** Pay the SHPD to drop one of your warrants. `credits` is the price (see `settlePrice`), reserved now. */
   | { kind: "settle"; warrant: WarrantId; credits: number }
+  /** Pay the SHPD to take `heat` points off your heat in a district (see `payoffPrice`); the credits are reserved now. */
+  | { kind: "payoff"; district: DistrictId; heat: number; credits: number }
   /** Officials only: `credits` is the offer. The highest offer wins; a held official needs more than its loyalty. */
   | { kind: "bribe"; asset: AssetId; credits: number }
   /** Sealed bid for a merc's service tomorrow. The credits are reserved; the highest bid wins, the rest are refunded. */

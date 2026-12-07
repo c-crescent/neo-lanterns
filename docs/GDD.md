@@ -108,6 +108,7 @@ A gang commits **free members** to its actions and can queue as many as it has m
 | Refit bot       | A **bot** you own                        | Pay ¥$ to install a licensed module on it                                      |
 | Move bot        | A **bot** you own                        | Station it on another asset you hold                                           |
 | Settle warrant  | An SHPD **warrant** against you          | Pay ¥$ to drop the raid (see Heat and the SHPD)                                |
+| Pay off         | A **district** where you have heat       | Pay ¥$ to take whole points of heat off it (see Heat and the SHPD)             |
 
 Community, attack and coup orders can also take **war bots** along (see Upgrades).
 
@@ -197,7 +198,7 @@ The player opens the panel from the Regard section, picks any number of rivals a
 
 ### Heat and the SHPD
 
-*Status: heat gains, cooling, tiers, warrants, raids, settling a warrant and the AI's answer to warrants are implemented (phases 1 and 2). Payoff, lockdown, the Watched recruit penalty and the AI's heat budget are designed but not yet active. The full plan is `docs/PLAN-heat.md`; numbers live in `RULES.heat` and `TRAIT_POLICING`.*
+*Status: heat gains, cooling, tiers, warrants, raids, settling a warrant and the AI's answer to warrants payoff and the AI's heat budget are implemented (phases 1 to 3). Lockdown and the Watched recruit penalty are designed but not yet active. The full plan is `docs/PLAN-heat.md`; numbers live in `RULES.heat` and `TRAIT_POLICING`.*
 
 The **Shanghai Police Department (SHPD)** is an independent faction, **not a gang**: it has no members or ¥$, holds no assets, never appears in `gangs`, `relations`, `truces` or `control`, and cannot win, lose or be negotiated with. It answers **heat**.
 
@@ -238,11 +239,11 @@ It counts whether or not the order succeeds, a merc's job counts for its employe
 - **Raid wins:** the asset reverts to the street, **half the garrison is jailed** (lost) and the rest return to the free pool, its bots are confiscated, the gang pays a **fine of ¥$20 per point** (up to what it holds), and the gang's heat in that district falls by 20.
 - **Raid fails:** the garrison and bots take the usual defender casualties, heat in the district **rises by 5**, and for **3 days** the SHPD's raids on that gang are **1.5x** stronger.
 
-**Counters.** Settle a warrant (¥$150 per point of strength, rounded up; it never happens and the district cools by 5). Pay off a district (planned; ¥$200 per heat point, rising with heat; at most 25 heat a day). Reinforce, withdraw or move bots in before the raid.
+**Counters.** Settle a warrant (¥$150 per point of strength, rounded up; it never happens and the district cools by 5). Pay off a district: buy whole points of heat off one district for `¥$200 x (1 + the district's heat / 50)` each, at most 25 heat a day across all districts and one payoff per district a day; the price is reserved when queued, the heat comes off at the end of the day before cooling, and any part that is no longer there (a raid's relief took it) is refunded. A payoff and a settled warrant in the same district do not stack. Reinforce, withdraw or move bots in before the raid.
 
 **Lockdown.** At total heat 100 the hottest district is sealed for 3 days: the gang gets no income and no recruits from it and may not queue community or attack orders from or into it. Reinforcing still works. When it ends the district's heat is 60. (`RULES.heat.lockdown.enabled` is a switch for balance runs.)
 
-**AI.** Gangs see the same information a player does. **Implemented:** for each warrant against it an AI gang reinforces the asset if that costs at most 35% of its free members, else settles the warrant if it can spare the ¥$, else reinforces anyway if that would hold, else (for a non-HQ building without bots) walks away. It does not trim the garrison of an asset under warrant. **Planned:** a gang tolerates total heat of 40 + 40 x aggression, stops optional noisy attacks above it unless it is striking or ganging up on a runaway, and pays off heat.
+**AI.** Gangs see the same information a player does. **Implemented:** for each warrant against it an AI gang reinforces the asset if that costs at most 35% of its free members, else settles the warrant if it can spare the ¥$, else reinforces anyway if that would hold, else (for a non-HQ building without bots) walks away. It does not trim the garrison of an asset under warrant. A gang also tolerates total heat of 40 + 40 x aggression. Over that, and not striking (or ganging up on a runaway, or mobilised), it **lies low**: no attacks, coups or threats, and its mercs take only street jobs, so its heat cools faster. Defence, hiring and street work go on. Once it is 10 over its tolerance it **pays the SHPD** off, hottest districts first, up to 25 heat, aiming for 80% of its tolerance, if it can spare the ¥$ (never in a district whose warrant it is settling that day).
 
 **Later.** Officials (the Police Commissioner and others) will change heat and raids through one function, `heatModifiers`. They are immune to raids until then.
 
@@ -307,5 +308,5 @@ The core has **no buildings**. Its assets are **10 officials** worth 1,000 point
 - [ ] Gang AI, with per-gang aggression
 - [ ] Territory UI: gang pick screen, action queue, End Turn, ownership on the map, district asset list
 - [x] Upgrades: corporate licences, war bots with modules, upgrade AI, Licences & bots panel (prices, fees and AI spending still to be tuned)
-- [ ] Heat and the SHPD (`docs/PLAN-heat.md`): [x] phase 0 state and constants; [x] heat gains, decay, tiers and display (phase 1); [x] warrants, raids, settling and the AI's answer (phase 2); [ ] payoff and the AI's heat budget; [ ] lockdown; [ ] balance
+- [ ] Heat and the SHPD (`docs/PLAN-heat.md`): [x] phase 0 state and constants; [x] heat gains, decay, tiers and display (phase 1); [x] warrants, raids, settling and the AI's answer (phase 2); [x] payoff and the AI's heat budget (phase 3); [ ] lockdown; [ ] balance
 - [ ] Trait effects, events, saves and replay

@@ -922,3 +922,7 @@ select {
   font-size: 20px;
   stroke: none;
 }
+.shpd-card .payoff-row {
+  gap: 10px;
+  margin-top: 8px;
+}

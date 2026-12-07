@@ -940,6 +940,16 @@ export function endDay(prev: GameState, planner: Planner = planGang): GameState 
       delete s.shpd.tiers[g];
       continue;
     }
+    // payoffs come off first; heat that is already gone (a raid's relief) is not charged for
+    for (const q of queued) {
+      if (q.gang !== g || q.action.kind !== "payoff") continue;
+      const p = q.action;
+      const removed = Math.min(p.heat, s.heat[g]?.[p.district] ?? 0);
+      coolDistrict(s.heat, g, p.district, removed);
+      gang.credits = round2(gang.credits + p.credits - (p.credits * removed) / p.heat);
+      if (g === s.player && removed > 0)
+        say(`You paid the SHPD off in ${s.world.districts[p.district]!.name}: ${round2(removed)} heat gone.`, g);
+    }
     s.heat[g] = settleHeat(s.heat[g], heatLedger[g] ?? {}, !loud.has(g));
     const was = s.shpd.tiers[g] ?? "quiet";
     const now = heatTier(heatTotal(s.heat[g]), was);

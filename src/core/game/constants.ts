@@ -271,9 +271,13 @@ export const RULES = {
       /** The district's heat after the lockdown ends. */
       resetHeat: 60,
     },
-    // AI: a gang tolerates this much total heat, base + aggression x this
+    // AI: a gang tolerates this much total heat, base + aggression x this. Above it, and not striking, it lies
+    // low (no attacks, coups or threats). Once it is this far over, it pays the SHPD to bring the total down to
+    // `aiPayoffTarget` x its tolerance.
     aiTolerance: 40,
     aiToleranceAggression: 40,
+    aiPayoffMargin: 10,
+    aiPayoffTarget: 0.8,
   },
 } as const;
 

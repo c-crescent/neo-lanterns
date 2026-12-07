@@ -45,7 +45,7 @@ import {
   totalMembers,
   type DayContext,
 } from "./rules";
-import { settlePrice } from "./shpd";
+import { heatTotal, payoffMax, payoffPrice, settlePrice } from "./shpd";
 
 /**
  * An AI gang that uses every system, so it can drive balance runs. Every day it: proposes truces and borrows
@@ -106,6 +106,12 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   const driven = strike || runaway !== undefined;
   const drive = mobilised ? Math.max(aggr, 0.7) : flush ? Math.max(aggr, RULES.aiFlushDrive) : driven ? Math.max(aggr, 0.7) : aggr; // a gang that sees its chance fights like a hothead
 
+  // Heat: a gang tolerates more of the SHPD's attention the more aggressive it is. Over that, and not striking, it
+  // lies low: no attacks, coups or threats today (street work and defence go on), so its heat cools faster.
+  const tolerance = RULES.heat.aiTolerance + RULES.heat.aiToleranceAggression * g.aggression;
+  const heatNow = heatTotal(s.heat[g.id]);
+  const layLow = !driven && heatNow >= tolerance;
+
   // Truces: it leaves a truced gang's assets alone, unless today it decides to strike.
   const spared = new Set<string>();
   for (const t of s.truces) {
@@ -147,6 +153,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   // The SHPD's warrants are public and fixed a day ahead. For each one against it, the gang holds the asset
   // if that is cheap in members, else pays to settle it, else holds it anyway if it can, else walks away.
   const warranted = new Set<string>();
+  const settling = new Set<string>(); // districts where a warrant is being settled today
   for (const w of s.shpd.warrants) {
     const a = s.assets[w.asset];
     if (w.gang !== g.id || !a || a.holder !== g.id) continue;
@@ -164,11 +171,29 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
       free -= add;
     } else if (g.credits - price >= lean) {
       out.push({ kind: "settle", warrant: w.id, credits: price });
+      settling.add(a.district); // settling already cools that district: no payoff there today
       spare -= price;
     } else if (holdable) {
       out.push({ kind: "reinforce", asset: a.id, members: add });
       free -= add;
     } else if (!a.hq && !botsOn(s.warbots, a.id).length) out.push({ kind: "withdraw", asset: a.id });
+  }
+
+  // Well over its tolerance, it pays the SHPD to bring the total down, hottest districts first, if it can spare the ¥$.
+  if (layLow && heatNow >= tolerance + RULES.heat.aiPayoffMargin) {
+    const rows = s.heat[g.id] ?? {};
+    let want = Math.min(RULES.heat.payoff.dailyCap, Math.ceil(heatNow - tolerance * RULES.heat.aiPayoffTarget));
+    for (const d of Object.keys(rows).sort((x, y) => rows[y]! - rows[x]! || (x < y ? -1 : 1))) {
+      if (want <= 0) break;
+      if (settling.has(d)) continue;
+      let take = Math.min(want, payoffMax(rows[d]!));
+      while (take > 0 && payoffPrice(rows[d]!, take) > spare) take--;
+      if (take < 1) continue;
+      const price = payoffPrice(rows[d]!, take);
+      out.push({ kind: "payoff", district: d, heat: take, credits: price });
+      spare -= price;
+      want -= take;
+    }
   }
 
   // bid on the strongest merc it can afford, more boldly the more aggressive it is (a mobilised gang bids on several)
@@ -308,6 +333,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
       let best: { value: number; act: QueuedAction } | null = null;
       for (const a of all) {
         if (a.holder === g.id || (a.holder !== null && !s.gangs[a.holder]!.alive) || sparedAsset(a)) continue;
+        if (layLow && a.holder !== null) continue; // a gang lying low sends its merc only after street assets
         const take = (value: number, act: QueuedAction) => {
           if (!best || value > best.value) best = { value, act };
         };
@@ -372,7 +398,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   }
 
   // threats: cheap, and free when they land, against officials in districts where it already has weight
-  if (rng.next() < 0.3 + aggr * 0.5) {
+  if (rng.next() < 0.3 + aggr * 0.5 && !layLow) {
     const threats = all
       .filter((a) => a.kind === "official" && a.holder !== null && a.holder !== g.id && s.gangs[a.holder]!.alive)
       .filter((a) => !sparedAsset(a) && !targeted.has(a.id))
@@ -387,7 +413,7 @@ export function planGang(s: GameState, g: Gang, ctx: DayContext, rng: Rng): Queu
   }
 
   // attacks: the weakest-defended valuable assets within reach
-  if (rng.next() < (driven ? drive : aggr * (aggr > 0.5 ? 1 : 0.3)) * 0.9) {
+  if (rng.next() < (driven ? drive : aggr * (aggr > 0.5 ? 1 : 0.3)) * 0.9 && !layLow) {
     const margin = driven ? 1.1 : 1.05 + patience * 0.4;
     const targets = all
       .filter(

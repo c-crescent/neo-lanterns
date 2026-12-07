@@ -23,7 +23,7 @@ import {
   threatenCost,
   truceBetween,
 } from "./rules";
-import { settlePrice } from "./shpd";
+import { heatIn, payoffMax, payoffPrice, payoffRoom, settlePrice } from "./shpd";
 
 /** What the player can do. Everything else (AI gangs, resolution) happens inside `end-turn`. */
 export type Action =
@@ -95,8 +95,30 @@ export function validate(s: GameState, act: Action): string | null {
     const w = s.shpd.warrants.find((x) => x.id === q.warrant);
     if (!w || w.gang !== me.id) return "No such warrant";
     if (s.queue.some((x) => x.kind === "settle" && x.warrant === q.warrant)) return "Already queued";
+    if (s.queue.some((x) => x.kind === "payoff" && x.district === s.assets[w.asset]!.district))
+      return "You are already paying off that district";
     const price = settlePrice(w.strength);
     if (q.credits !== price) return `Settling costs ¥$${price}`;
+    return q.credits <= me.credits ? null : "Not enough ¥$";
+  }
+  if (q.kind === "payoff") {
+    if (!s.world.districts[q.district]) return "No such district";
+    const h = heatIn(s.heat, me.id, q.district);
+    if (h <= 0) return "No heat there";
+    if (s.queue.some((x) => x.kind === "payoff" && x.district === q.district)) return "Already queued";
+    const settling = s.queue.some(
+      (x) =>
+        x.kind === "settle" &&
+        s.assets[s.shpd.warrants.find((w) => w.id === x.warrant)?.asset ?? ""]?.district === q.district,
+    );
+    if (settling) return "Settling a warrant there already cools it";
+    if (!Number.isInteger(q.heat) || q.heat < 1) return "Buy off at least 1 heat";
+    if (q.heat > payoffMax(h)) return `Only ${payoffMax(h)} heat there`;
+    const room = payoffRoom(s.queue);
+    if (q.heat > room)
+      return room > 0 ? `You can buy off ${room} more heat today` : `You can buy off at most ${RULES.heat.payoff.dailyCap} heat a day`;
+    const price = payoffPrice(h, q.heat);
+    if (q.credits !== price) return `That costs ¥$${price}`;
     return q.credits <= me.credits ? null : "Not enough ¥$";
   }
   if (q.kind === "deploy") return validateDeploy(s, me.id, q);

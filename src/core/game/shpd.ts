@@ -172,3 +172,16 @@ export function coolDistrict(heat: GameState["heat"], gang: GangId, district: Di
   if (left > 0) rows[district] = left;
   else Reflect.deleteProperty(rows, district);
 }
+
+// ---- payoff
+
+/** What it costs to take `amount` heat off a district that now holds `heat`: dearer the hotter it is. */
+export const payoffPrice = (heat: number, amount: number): number =>
+  Math.ceil(amount * RULES.heat.payoff.perPoint * (1 + heat / RULES.heat.payoff.scale) - 1e-9);
+
+/** The most heat a gang may still buy off today, given what it has already queued. */
+export const payoffRoom = (queue: readonly { kind: string; heat?: number }[]): number =>
+  Math.max(0, RULES.heat.payoff.dailyCap - queue.reduce((n, q) => n + (q.kind === "payoff" ? (q.heat ?? 0) : 0), 0));
+
+/** The most heat that can be bought off in a district holding `heat`: whole points, rounded up. */
+export const payoffMax = (heat: number): number => Math.ceil(heat - 1e-9);

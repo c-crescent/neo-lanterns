@@ -8,6 +8,9 @@ import {
   heatTotal,
   nextTier,
   policingOf,
+  payoffMax,
+  payoffPrice,
+  payoffRoom,
   precinctHolders,
   settlePrice,
   tierRank,
@@ -224,6 +227,8 @@ function describe(s: GameState, q: QueuedAction): string {
   if (q.kind === "refit-bot")
     return `Fit ${upgradeDef(q.module)?.name ?? q.module} to bot ${q.bot} (¥$${n0(q.credits)})`;
   if (q.kind === "move-bot") return `Move bot ${q.bot} to ${s.assets[q.to]!.name}`;
+  if (q.kind === "payoff")
+    return `Pay the SHPD off in ${s.world.districts[q.district]!.name}: ${q.heat} heat (¥$${n0(q.credits)})`;
   if (q.kind === "settle") {
     const w = s.shpd.warrants.find((x) => x.id === q.warrant);
     return `Settle the SHPD warrant for ${w ? s.assets[w.asset]!.name : "an asset"} (¥$${n0(q.credits)})`;
@@ -311,6 +316,7 @@ function ShpdCard({
   dispatch: Dispatch;
 }) {
   const warrants = game.shpd.warrants.filter((w) => w.gang === me);
+  const [payHeat, setPayHeat] = useState(5);
   const total = heatTotal(game.heat[me]);
   const tier = game.shpd.tiers[me] ?? "quiet";
   const next = nextTier(total, tier);
@@ -318,6 +324,16 @@ function ShpdCard({
   const here = d ? heatIn(game.heat, me, d.id) : 0;
   const holders = d ? (precinctHolders(game.assets)[d.id] ?? []) : [];
   const hereTier = d ? tierOfHeat(here) : "quiet";
+  // buying heat off: whole points, as many as there are here and as many as the day's cap still allows
+  const room = payoffRoom(game.queue);
+  const most = d ? Math.min(payoffMax(here), room) : 0;
+  const amount = Math.max(1, Math.min(payHeat, most));
+  const payoff: QueuedAction | null = d ? { kind: "payoff", district: d.id, heat: amount, credits: payoffPrice(here, amount) } : null;
+  const payWhy = !d
+    ? "Select a district first."
+    : here <= 0
+      ? "No heat here."
+      : validate(game, { type: "queue", action: payoff! });
   return (
     <div className="shpd-card" title={heatTip(game, me)}>
       <h3>
@@ -354,6 +370,23 @@ function ShpdCard({
         {next ? `${next.need} more for ${TIER_NAME[next.tier]}. ` : ""}
         {tierRank(tier) >= tierRank("hunted") ? "The SHPD is issuing warrants." : "Warrants start at Hunted."}
       </small>
+      {d && here > 0 && (
+        <div className="row payoff-row">
+          <NumberField
+            value={amount}
+            onChange={setPayHeat}
+            label="Heat to buy off"
+            title={`Up to ${most} here today (${RULES.heat.payoff.dailyCap} a day in all). Hotter districts cost more per point.`}
+          />
+          <button
+            disabled={payWhy !== null}
+            title={payWhy ?? "Pay the SHPD to look the other way. The heat comes off at the end of the day."}
+            onClick={() => dispatch({ type: "queue", action: payoff! })}
+          >
+            Pay off ¥${n0(payoff!.kind === "payoff" ? payoff!.credits : 0)}
+          </button>
+        </div>
+      )}
       {warrants.map((w) => {
         const a = game.assets[w.asset]!;
         const guard = defenceOf(a, botsPower(botsOn(game.warbots, a.id), game.gangs[me]!), makeContext(game).mods[me]?.defence ?? 0);
